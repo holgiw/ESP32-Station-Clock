@@ -29,8 +29,8 @@ Pull Requests deshalb fokussiert und möglichst klein, dann lassen sie sich viel
   stehen in `DISPLAY_GEOMETRY` (`config.h`); `CLOCK_WIDTH`, `HAND_WIDTH` usw. lesen den aktiven Typ zur Laufzeit,
   deshalb nie in Array-Größen, `static_assert` oder `#if` verwenden. `TFT_WIDTH`/`TFT_HEIGHT` sind die Panelgröße, die
   nur beim ILI9341 größer als die Uhr ist (`drawInfoStrips()` in `display.cpp`).
-- Grafikbibliothek: **LovyanGFX** (getestet mit 1.2.31), unverändert aus dem Bibliotheksverwalter installiert – Bus,
-  Panel und Init-Sequenz stehen in `lgfx_config.h`.
+- Grafikbibliothek: **LovyanGFX** (getestet mit 1.3.1; SPI-DMA auf dem ESP32-S2 erst ab dieser Version), unverändert
+  installiert (Bibliotheksverwalter oder GitHub) – Bus, Panel und Init-Sequenz stehen in `lgfx_config.h`.
 - Weitere Bibliotheken aus dem Bibliotheksverwalter: **RTClib** 2.1.4 (Adafruit) mit ihrer Abhängigkeit **Adafruit
   BusIO** 1.17.4. Alles andere (WiFi, WebServer, LittleFS, Preferences, DNSServer, ESPmDNS, Wire) gehört zum Core.
   Dieselbe Liste, die Board-Einstellungen und der Linker-Schalter stehen auch oben in `uhr4.ino`.
@@ -191,8 +191,8 @@ that makes them much easier to review and merge.
   `HAND_WIDTH` etc. read the active type at runtime, so never use them in array
   sizes, `static_assert` or `#if`. `TFT_WIDTH`/`TFT_HEIGHT` are the panel size, which is only larger
   than the clock on the ILI9341 (`drawInfoStrips()` in `display.cpp`).
-- Graphics library: **LovyanGFX** (tested with 1.2.31), installed unchanged from
-  the Library Manager - bus, panel and init sequence live in `lgfx_config.h`
+- Graphics library: **LovyanGFX** (tested with 1.3.1; SPI DMA on the ESP32-S2 only from this version on), installed
+  unchanged (Library Manager or GitHub) - bus, panel and init sequence live in `lgfx_config.h`
 - Other libraries from the Library Manager: **RTClib** 2.1.4 (Adafruit) with its dependency **Adafruit BusIO**
   1.17.4. Everything else (WiFi, WebServer, LittleFS, Preferences, DNSServer, ESPmDNS, Wire) is part of the core.
   The same list, board settings and the linker flag are also at the top of `uhr4.ino`.

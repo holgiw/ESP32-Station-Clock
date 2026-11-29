@@ -2,6 +2,12 @@
 
 *English version below.*
 
+## 2026-11-29
+
+### Geändert
+- LovyanGFX 1.3.1 (vorher 1.3.0); alle Ziele wurden damit neu gebaut. Solange der Bibliotheksverwalter die Version noch nicht anbietet, kommt sie von [GitHub](https://github.com/lovyan03/LovyanGFX/releases/tag/1.3.1).
+- ESP32-S2: Die Daten zum Display gehen jetzt per SPI-DMA (ab LovyanGFX 1.3.1 funktioniert das auf dem S2). Mit einer älteren Version baut die Firmware wie bisher ohne DMA. S3, C6 und das 480 × 480-Board sind unverändert.
+
 ## 2026-11-24
 
 ### Geändert
@@ -579,6 +585,12 @@
 ---
 
 # English Version
+
+## 2026-11-29
+
+### Changed
+- LovyanGFX 1.3.1 (before: 1.3.0); all targets were rebuilt with it. As long as the Library Manager does not offer this version yet, get it from [GitHub](https://github.com/lovyan03/LovyanGFX/releases/tag/1.3.1).
+- ESP32-S2: the data to the display now goes via SPI DMA (it works on the S2 from LovyanGFX 1.3.1 on). With an older version the firmware builds without DMA as before. S3, C6 and the 480 × 480 board are unchanged.
 
 ## 2026-11-24
 

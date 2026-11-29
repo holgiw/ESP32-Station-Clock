@@ -1101,15 +1101,17 @@ public:
             cfg.spi_3wire = false;
             cfg.use_lock = true;
 
-            // DMA AUS: LovyanGFX 1.2.x hat keinen DMA-Zweig fuer den ESP32-S2 und verwirft DMA-Uebertragungen
-            // still - auch normale Uebertragungen von 65..1023 Byte (z.B. jede Zeile eines Teilbilds), die
-            // intern auf DMA umgeleitet werden. Ohne DMA-Kanal sendet LovyanGFX immer per CPU.
+            // SPI-DMA nur auf dem ESP32-S2 mit LovyanGFX ab 1.3.1 (aeltere Versionen verwerfen dort DMA-Uebertragungen
+            // still, auch normale ab 65 Byte). Alle anderen Faelle senden per CPU.
 
-            // DMA OFF: LovyanGFX 1.2.x has no DMA branch for the ESP32-S2 and silently drops DMA transfers -
-            // also normal transfers of 65..1023 bytes (e.g. every row of a partial frame), which are rerouted
-            // to DMA internally. Without a DMA channel LovyanGFX always sends via the CPU.
+            // SPI DMA only on the ESP32-S2 with LovyanGFX 1.3.1 or newer (older versions silently drop DMA transfers
+            // there, also normal ones from 65 bytes). All other cases send via the CPU.
 
+#if CONFIG_IDF_TARGET_ESP32S2 && (LGFX_VERSION_MAJOR * 10000 + LGFX_VERSION_MINOR * 100 + LGFX_VERSION_PATCH >= 10301)
+            cfg.dma_channel = SPI_DMA_CH_AUTO;
+#else
             cfg.dma_channel = 0;
+#endif
             cfg.pin_sclk = TFT_SCLK;
             cfg.pin_mosi = TFT_MOSI;
             cfg.pin_miso = -1;

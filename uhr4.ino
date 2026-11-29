@@ -1,7 +1,7 @@
     // carleaner@gmx.de - Stationsuhr uhr4: ESP32-S2 Mini (Lolin S2 Pico), LittleFS, TFT
     // GC9A01/GC9D01/ILI9341, ESP32-C6 mit ST7789 oder ESP32-S3 mit GC9A01. DCF77-Modul: https://de.elv.com/p/elv-dcf-empfangsmodul-dcf-2-P091610/
 
-    // Bibliotheken (Bibliotheksverwalter): LovyanGFX 1.3.0, RTClib 2.1.4 mit Adafruit BusIO 1.17.4. WiFi,
+    // Bibliotheken (Bibliotheksverwalter): LovyanGFX 1.3.1, RTClib 2.1.4 mit Adafruit BusIO 1.17.4. WiFi,
     // WebServer, LittleFS, Preferences, DNSServer, ESPmDNS und Wire bringt der Core "esp32" 4.0.0 von
     // Espressif mit.
 
@@ -27,7 +27,7 @@
     // carleaner@gmx.de - station clock uhr4: ESP32-S2 Mini (Lolin S2 Pico), LittleFS, TFT
     // GC9A01/GC9D01/ILI9341, ESP32-C6 with ST7789 or ESP32-S3 with GC9A01. DCF77 module: https://de.elv.com/p/elv-dcf-empfangsmodul-dcf-2-P091610/
 
-    // Libraries (Library Manager): LovyanGFX 1.3.0, RTClib 2.1.4 with Adafruit BusIO 1.17.4. WiFi,
+    // Libraries (Library Manager): LovyanGFX 1.3.1, RTClib 2.1.4 with Adafruit BusIO 1.17.4. WiFi,
     // WebServer, LittleFS, Preferences, DNSServer, ESPmDNS and Wire come with the "esp32" core 4.0.0 by
     // Espressif.
 
