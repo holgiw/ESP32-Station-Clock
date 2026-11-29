@@ -1101,13 +1101,13 @@ public:
             cfg.spi_3wire = false;
             cfg.use_lock = true;
 
-            // SPI-DMA nur auf dem ESP32-S2 mit LovyanGFX ab 1.3.1 (aeltere Versionen verwerfen dort DMA-Uebertragungen
-            // still, auch normale ab 65 Byte). Alle anderen Faelle senden per CPU.
+            // SPI-DMA auf der runden S3 und auf dem ESP32-S2 mit LovyanGFX ab 1.3.1 (aeltere Versionen verwerfen auf dem
+            // S2 DMA-Uebertragungen still, auch normale ab 65 Byte). Alle anderen Faelle senden per CPU.
 
-            // SPI DMA only on the ESP32-S2 with LovyanGFX 1.3.1 or newer (older versions silently drop DMA transfers
-            // there, also normal ones from 65 bytes). All other cases send via the CPU.
+            // SPI DMA on the round S3 and on the ESP32-S2 with LovyanGFX 1.3.1 or newer (older versions silently drop
+            // DMA transfers on the S2, also normal ones from 65 bytes). All other cases send via the CPU.
 
-#if CONFIG_IDF_TARGET_ESP32S2 && (LGFX_VERSION_MAJOR * 10000 + LGFX_VERSION_MINOR * 100 + LGFX_VERSION_PATCH >= 10301)
+#if BOARD_WAVESHARE_S3_GC9A01 || (CONFIG_IDF_TARGET_ESP32S2 && (LGFX_VERSION_MAJOR * 10000 + LGFX_VERSION_MINOR * 100 + LGFX_VERSION_PATCH >= 10301))
             cfg.dma_channel = SPI_DMA_CH_AUTO;
 #else
             cfg.dma_channel = 0;
