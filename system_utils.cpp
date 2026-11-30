@@ -703,7 +703,7 @@
             presetPickInfo(i, names[i], faces[i], handSets[i], a, hubColors[i], hubSizes[i], sec);
             showSecs[i] = sec;
             String wordQuery;
-            if (!presetPickWord(i, wordQuery)) infos[i] = faceMenuInfo(faces[i]); // Wortuhr ohne Uhrzeit-Einblendung / word clock without a time overlay
+            if (!presetPickWord(i, wordQuery)) infos[i] = faceMenuInfo(faces[i]); // Wort- und Flip-Uhr ohne Uhrzeit-Einblendung / word and flip clock without a time overlay
             active[i] = a;
             if (a) page = i / 9;
         }
@@ -780,7 +780,7 @@
                 bool made;
                 touchSamplerStart();
 #if BOARD_WAVESHARE_S3_LCD4
-                if (presetPickWord(i, wordQuery)) made = wordClockThumb(wordQuery, FM_T, t);
+                if (presetPickWord(i, wordQuery)) made = altClockThumb(wordQuery, FM_T, t);
                 else
 #endif
                 made = faceMenuMakeThumb(faces[i], handSets[i], showSecs[i], hubColors[i], hubSizes[i], t, tmp, hand);

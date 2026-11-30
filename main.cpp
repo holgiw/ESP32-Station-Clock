@@ -590,6 +590,7 @@ void setup() {
         touchEnabled = preferences.getBool(PK_TOUCH_ENABLED, true);
 #if BOARD_WAVESHARE_S3_LCD4
         loadWordClockSettings();
+        loadFlipClockSettings();
 #endif
         if (!boardLedEnabled) setLedOff();
 

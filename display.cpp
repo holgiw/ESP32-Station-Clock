@@ -3239,6 +3239,7 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
         if (wordClockEnabled) return renderWordClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
+        if (flipClockEnabled) return renderFlipClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
 #endif
 
         if (firstRunRef) {

@@ -11,6 +11,7 @@
 #include "rocrail_client.h"
 #include "display.h"
 #include "wordclock.h"
+#include "flipclock.h"
 #include "presets_manager.h"
 #include "backup.h"
 #include "imu_rotation.h"

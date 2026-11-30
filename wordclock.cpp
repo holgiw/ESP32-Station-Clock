@@ -11,6 +11,7 @@
     uint32_t wordClockBg = 0;
     bool wordClockUseImage = false;
     bool wordClockAmPm = false;
+    bool wordClockAdult = false; // ab Werk aus / off by default
 
     namespace {
 
@@ -154,6 +155,16 @@
             for (int i = 0; i < w.len; i++) mask[w.row] |= (uint16_t)(1u << (w.col + i));
         }
 
+        // Gimmick: selten leuchtet statt "sechs" nur "SEX" (das C wird dann zum X); gagWanted setzt das Zeichnen der
+        // Uhr, Miniaturen bleiben ohne
+
+        // Gimmick: rarely "SEX" lights up instead of "sechs" (the C turns into an X then); gagWanted is set when the
+        // clock is drawn, thumbnails stay without it
+
+        constexpr int GAG_ONE_IN = 20; // einer von so vielen Fuenf-Minuten-Abschnitten mit "sechs" / one of so many five-minute slots with "sechs"
+        constexpr Word W_SEX = { 7, 0, 3 };
+        bool gagWanted = false, gagShown = false;
+
         // Leuchtende Woerter zur Uhrzeit, auf 5 Minuten abgerundet
         // Lit words for the time, rounded down to 5 minutes
 
@@ -189,7 +200,9 @@
             // Volle Stunde: "ein Uhr" statt "eins Uhr"
             // Full hour: "ein Uhr" instead of "eins Uhr"
 
-            light(mask, (step == 0 && h == 1) ? W_EIN : W_HOURS[h]);
+            gagShown = gagWanted && h == 6;
+            if (gagShown) light(mask, W_SEX);
+            else light(mask, (step == 0 && h == 1) ? W_EIN : W_HOURS[h]);
             if (step == 0) light(mask, W_UHR);
         }
 
@@ -266,6 +279,7 @@
                     if (((mask[row] >> col) & 1) != (lit ? 1 : 0)) continue;
                     const int x = (int)(X0 + col * DX + 0.5f);
                     char c = grid[row][col];
+                    if (german() && gagShown && row == W_SEX.row && col == W_SEX.col + 2) c = 'X';
                     if (!german() && row == E_AMPM.row) {
                         if (!look.amPm) c = GRID_EN_LAST_PLAIN[col];
                         else if (afternoon && col == E_AMPM.col) c = 'P';
@@ -316,6 +330,7 @@
 
         void drawPicture(LGFX_Sprite& s, int hour, int minute, bool timeKnown) {
             uint16_t mask[ROWS] = {};
+            gagShown = false; // setzt phraseGerman() / set by phraseGerman()
             if (timeKnown) {
                 if (german()) phraseGerman(mask, hour, minute);
                 else phraseEnglish(mask, hour, minute);
@@ -507,6 +522,7 @@
         wordClockBg = preferences.getUInt(PK_WORD_BG, 0) & 0xFFFFFF;
         wordClockUseImage = preferences.getBool(PK_WORD_IMAGE, false);
         wordClockAmPm = preferences.getBool(PK_WORD_AMPM, false);
+        wordClockAdult = preferences.getBool(PK_WORD_ADULT, false);
     }
 
     void saveWordClockSettings() {
@@ -527,7 +543,9 @@
         preferences.putUInt(PK_WORD_BG, wordClockBg);
         preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
         preferences.putBool(PK_WORD_AMPM, wordClockAmPm);
+        preferences.putBool(PK_WORD_ADULT, wordClockAdult);
 
+        if (wordClockEnabled) flipClockOff(); // nur eine Anzeigeart / only one display mode
         if (!wordClockEnabled) {
             releaseFadeBuffers();
             wordClockImageChanged(); // PSRAM wieder frei / PSRAM free again
@@ -587,7 +605,20 @@
         const bool turned = gc9d01SwRotation && rotation != 0;
         if (turned) backgroundSprite.setRotation(rotation);
         look = currentLook();
+
+        // Je Fuenf-Minuten-Abschnitt einmal wuerfeln, damit Neuzeichnen nichts aendert
+        // Roll the dice once per five-minute slot so that redrawing changes nothing
+
+        static int gagSlot = -1;
+        static bool gagRoll = false;
+        const int slot = t.tm_hour * 12 + t.tm_min / 5;
+        if (slot != gagSlot) {
+            gagSlot = slot;
+            gagRoll = esp_random() % GAG_ONE_IN == 0;
+        }
+        gagWanted = gagRoll && wordClockAdult;
         drawPicture(backgroundSprite, t.tm_hour, t.tm_min, !noTimeYet);
+        gagWanted = false;
         if (turned) backgroundSprite.setRotation(0);
         drawCornerHints(backgroundSprite);
 

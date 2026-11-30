@@ -5,6 +5,8 @@
 ## 2026-11-30
 
 ### Hinzugefügt
+- ESP32-S3-Touch-LCD-4: Retro-Flip-Uhr (eigener Tab „Flip-Uhr“ bzw. `/api/setMode?flipClock=1`): oben Stunde und Minute als Klappkarten, darunter das Datum (Format einstellbar), 24 oder 12 Stunden (ab Werk nach Sprache), wählbare Farben; auch als Uhren Set (Start-Set „Flipuhr“).
+- ESP32-S3-Touch-LCD-4: Haken „Analoguhr“ im Tab „Analoguhr“ (ab Werk an) schaltet zurück zum Zifferblatt.
 - ESP32-S3-Touch-LCD-4 (480 × 480): Wortuhr als Alternative zum Zifferblatt (eigener Tab „Wortuhr“ bzw. `/api/setMode?wordClock=1`), Worte in 5-Minuten-Schritten, deutsch oder englisch nach der Sprache der Weboberfläche, mit Minutenpunkten in den Ecken, im Englischen AM bzw. PM am Ende der letzten Zeile zuschaltbar (ab Werk aus), im Deutschen zwei Sprechweisen, wählbare Buchstaben- und Hintergrundfarbe, einstellbare Intensität der dunklen Buchstaben, vier Schriften, Auf- und Abblenden beim Wechsel, optional ein eigenes Hintergrundbild (RLE-komprimiert gespeichert, auch in der Sicherung). Die Wortuhr ist auch als Uhren Set wählbar (fünftes Start-Set „Wortuhr“ auf schwarzem Hintergrund), Wechsel im laufenden Betrieb.
 
 ### Geändert
@@ -602,6 +604,8 @@
 ## 2026-11-30
 
 ### Added
+- ESP32-S3-Touch-LCD-4: retro flip clock (own "Flip clock" tab or `/api/setMode?flipClock=1`): hour and minute as flap cards at the top, the date below (format adjustable), 24 or 12 hours (by default by language), selectable colours; also as a clock set (starter set "Flipuhr").
+- ESP32-S3-Touch-LCD-4: the "Analog clock" checkbox in the "Analog clock" tab (on by default) switches back to the clock face.
 - ESP32-S3-Touch-LCD-4 (480 × 480): word clock as an alternative to the clock face (own "Word clock" tab or `/api/setMode?wordClock=1`), words in 5-minute steps, German or English following the language of the web interface, with minute dots in the corners, AM or PM at the end of the last row in English as an option (off by default), two German phrasings, selectable letter and background colour, adjustable intensity of the dark letters, four fonts, cross-fade on a change, optionally an own background picture (stored RLE-compressed, also in the backup). The word clock is also available as a clock set (fifth starter set "Wortuhr" on a black background), switching on the fly.
 
 ### Changed

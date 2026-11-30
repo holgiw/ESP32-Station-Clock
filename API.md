@@ -46,6 +46,7 @@ Wahrheitswerte sind `1` oder `true` (Groß-/Kleinschreibung egal), alles andere 
 | `stationMode` | Sekundenzeiger wartet auf der 12 (Bahnhofsuhr) |
 | `showSecondHand`, `smoothSecond`, `smoothMinute` | Sekundenzeiger zeigen; Sekunde und Minute gleitend statt springend |
 | `wordClock`, `wordStyle`, `wordAmPm`, `wordFont`, `wordColor`, `wordDim`, `wordFade`, `wordBg`, `wordImage` | Nur ESP32-S3-Touch-LCD-4: Wortuhr `0\|1`; Schrift `wordFont` `0–3` (FreeSans Bold, FreeSans, FreeSerif Bold, Orbitron); Intensität der dunklen Buchstaben `wordDim` `0–60` %; Überblendung beim Wechsel `wordFade` `0–3000` ms; `wordAmPm` `0\|1` AM/PM in der englischen Wortuhr; Sprechweise (nur deutsch) `0` (Viertel nach/vor) oder `1` (Viertel/Dreiviertel); Buchstabenfarbe `wordColor` und Hintergrundfarbe `wordBg` als `RRGGBB` (hex); `wordImage` `0\|1` zeigt das hochgeladene Hintergrundbild |
+| `flipClock`, `flipHours`, `flipDate`, `flipDateFmt`, `flipAnim`, `flipDigit`, `flipCard`, `flipBg` | Nur ESP32-S3-Touch-LCD-4: Retro-Flip-Uhr `0\|1`; Stunden `12`, `24` oder `0` (nach Sprache); Datumskarten `0\|1`; Datumsformat (URL-kodiert, leer = Vorgabe); Umklappdauer `0–1500` ms; Farben für Ziffern, Karten und Hintergrund als `RRGGBB` (hex) |
 | `rotation` | `0`, `90`, `180`, `270` (Grad), Index `0–3` oder `na` (Display nicht angeschlossen) |
 | `rocrail`, `wifiReconnect` | Rocrail-Zeit an/aus, WLAN-Wiederverbindung an/aus |
 | `autoBrightness` | Automatische Helligkeit; die Werte für Minimum, Maximum, Schwellen, Gamma und Zeiten werden **nicht** übernommen |
@@ -151,6 +152,7 @@ Truth values are `1` or `true` (case does not matter), anything else counts as o
 | `stationMode` | Second hand waits at 12 (station clock) |
 | `showSecondHand`, `smoothSecond`, `smoothMinute` | Show the second hand; second and minute gliding instead of jumping |
 | `wordClock`, `wordStyle`, `wordAmPm`, `wordFont`, `wordColor`, `wordDim`, `wordFade`, `wordBg`, `wordImage` | ESP32-S3-Touch-LCD-4 only: word clock `0\|1`; font `wordFont` `0–3` (FreeSans Bold, FreeSans, FreeSerif Bold, Orbitron); intensity of the dark letters `wordDim` `0–60` %; cross-fade on a change `wordFade` `0–3000` ms; `wordAmPm` `0\|1` AM/PM in the English word clock; phrasing (German only) `0` (Viertel nach/vor) or `1` (Viertel/Dreiviertel); letter colour `wordColor` and background colour `wordBg` as `RRGGBB` (hex); `wordImage` `0\|1` shows the uploaded background picture |
+| `flipClock`, `flipHours`, `flipDate`, `flipDateFmt`, `flipAnim`, `flipDigit`, `flipCard`, `flipBg` | ESP32-S3-Touch-LCD-4 only: retro flip clock `0\|1`; hours `12`, `24` or `0` (by language); date cards `0\|1`; date format (URL encoded, empty = default); flip duration `0–1500` ms; colours of digits, cards and background as `RRGGBB` (hex) |
 | `rotation` | `0`, `90`, `180`, `270` (degrees), index `0–3` or `na` (display not connected) |
 | `rocrail`, `wifiReconnect` | Rocrail time on/off, WiFi reconnect on/off |
 | `autoBrightness` | Automatic brightness; the values for minimum, maximum, thresholds, gamma and times are **not** taken over |

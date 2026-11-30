@@ -52,10 +52,23 @@
     constexpr const char* PK_WORD_COLOR        = "wordColor";
     constexpr const char* PK_WORD_BG           = "wordBg";
     constexpr const char* PK_WORD_IMAGE        = "wordImage";
+    constexpr const char* PK_WORD_ADULT        = "wordAdult"; // alle Benutzer 18 oder aelter (Default false) / all users 18 or older (default false)
     constexpr const char* PK_WORD_AMPM         = "wordAmPm"; // AM/PM der englischen Wortuhr / AM/PM of the English word clock
     constexpr const char* PK_WORD_DIM          = "wordDim";
     constexpr const char* PK_WORD_FONT         = "wordFont";
     constexpr const char* PK_WORD_FADE         = "wordFade";
+
+    // Flip-Uhr (nur ESP32-S3-Touch-LCD-4): an/aus, 24 Stunden, Datum, Dauer des Umklappens in ms, Farben 0xRRGGBB
+    // Flip clock (ESP32-S3-Touch-LCD-4 only): on/off, 24 hours, date, duration of a flip in ms, colours 0xRRGGBB
+
+    constexpr const char* PK_FLIP_CLOCK        = "flipClock";
+    constexpr const char* PK_FLIP_HOURS        = "flipHours";
+    constexpr const char* PK_FLIP_DATE_FMT     = "flipDateFmt";
+    constexpr const char* PK_FLIP_DATE         = "flipDate";
+    constexpr const char* PK_FLIP_ANIM         = "flipAnim";
+    constexpr const char* PK_FLIP_DIGIT        = "flipDigit";
+    constexpr const char* PK_FLIP_CARD         = "flipCard";
+    constexpr const char* PK_FLIP_BG           = "flipBg";
 
     // Zifferblatt / Darstellung
     // Clock Face / Display

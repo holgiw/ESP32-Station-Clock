@@ -16,7 +16,7 @@
     // start page's radio inputs, and generateSettingsTabNav().
 
 #if BOARD_WAVESHARE_S3_LCD4
-    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
+    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "flipuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #else
     static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #endif
@@ -30,7 +30,7 @@
     // untranslated, the same way "DCF77" stays a protocol name.
 
 #if BOARD_WAVESHARE_S3_LCD4
-    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "Flip clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #else
     static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #endif
@@ -40,14 +40,14 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
 
-    // Miniatur eines Wortuhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
-    // Thumbnail of a word clock set as 16 bit BMP (RGB565, 100 x 100)
+    // Miniatur eines Wortuhr- oder Flip-Uhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
+    // Thumbnail of a word or flip clock set as 16 bit BMP (RGB565, 100 x 100)
 
     static void sendWordThumbBmp(const String& query) {
         constexpr int N = 100;
         constexpr uint32_t DATA = N * N * 2;
         uint16_t* pixels = (uint16_t*)preferPsramMalloc(DATA);
-        if (!pixels || !wordClockThumb(query, N, pixels)) {
+        if (!pixels || !altClockThumb(query, N, pixels)) {
             free(pixels);
             webserver.send(500, "text/plain", "Failed to generate preview (out of memory?)");
             return;
@@ -989,6 +989,7 @@
         sig += "|" + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? 1 : 0);
 #if BOARD_WAVESHARE_S3_LCD4
         if (wordClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(wordClockPictureSeq()); // Wortuhr: Rotation und Bildzaehler / word clock: rotation and picture counter
+        if (flipClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(flipClockPictureSeq()) + "f"; // Flip-Uhr ebenso / flip clock likewise
 #endif
         if (TFT_HEIGHT <= CLOCK_HEIGHT) sig += "|" + String(infoOverlayRevision); // Uhrzeit/Datum/Wochentag auf dem Zifferblatt / time/date/weekday on the clock face
         return sig;
@@ -1816,8 +1817,8 @@
         if (q < 0) return false;
         const String query = p.url.substring(q + 1);
 #if BOARD_WAVESHARE_S3_LCD4
-        if (wordClockQueryIsWord(query)) return wordClockMatches(query);
-        if (wordClockEnabled) return false;
+        if (altClockQuery(query)) return altClockMatches(query);
+        if (altClockActive()) return false;
 #endif
         String face = queryParamValue(query, "face");
         if (face.startsWith("/")) face = face.substring(1);
@@ -2024,6 +2025,26 @@
             wordClockEnabled = false;
             saveWordClockSettings();
         }
+        if (modeHasArg("flipClock") || modeHasArg("flipHours") || modeHasArg("flipDate") || modeHasArg("flipDateFmt") || modeHasArg("flipAnim") ||
+            modeHasArg("flipDigit") || modeHasArg("flipCard") || modeHasArg("flipBg")) {
+            auto on = [](const String& v) { return v == "1" || v.equalsIgnoreCase("true"); };
+            auto colour = [](const String& v) -> uint32_t { return strtoul(v.c_str(), NULL, 16) & 0xFFFFFF; };
+            if (modeHasArg("flipClock")) flipClockEnabled = on(modeArg("flipClock"));
+            if (modeHasArg("flipHours")) {
+                const long hours = modeArg("flipHours").toInt();
+                flipClockHours = hours == 12 || hours == 24 ? (uint8_t)hours : FLIP_HOURS_AUTO;
+            }
+            if (modeHasArg("flipDateFmt")) flipDateFormat = cleanFlipDateFormat(modeArg("flipDateFmt"));
+            if (modeHasArg("flipDate")) flipClockDate = on(modeArg("flipDate"));
+            if (modeHasArg("flipAnim")) flipClockAnim = (uint16_t)constrain(modeArg("flipAnim").toInt(), 0L, (long)FLIP_ANIM_MAX);
+            if (modeHasArg("flipDigit")) flipDigitColor = colour(modeArg("flipDigit"));
+            if (modeHasArg("flipCard")) flipCardColor = colour(modeArg("flipCard"));
+            if (modeHasArg("flipBg")) flipBgColor = colour(modeArg("flipBg"));
+            saveFlipClockSettings();
+        }
+        else if (modeHasArg("face")) {
+            flipClockOff(); // ein Zifferblatt gewaehlt / a clock face chosen
+        }
 #endif
 
         if (modeHasArg("showSecondHand")) {
@@ -2096,7 +2117,8 @@
             const String query = presets[i].url.substring(q + 1);
 #if BOARD_WAVESHARE_S3_LCD4
             if (wordClockQueryIsWord(query)) return wordClockEnabled;
-            if (wordClockEnabled) return false;
+            if (flipClockQueryIsFlip(query)) return flipClockEnabled;
+            if (altClockActive()) return false;
 #endif
             String presetFace = queryParamValue(query, "face");
             if (presetFace.startsWith("/")) presetFace = presetFace.substring(1);
@@ -2170,7 +2192,7 @@
         const String& url = presets[order[pos]].url;
         const int q = url.indexOf('?');
         query = q < 0 ? String("") : url.substring(q + 1);
-        return wordClockQueryIsWord(query);
+        return altClockQuery(query);
 #else
         return false;
 #endif
@@ -3312,6 +3334,33 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
 
+        // Tab Flip-Uhr speichern
+        // Save the flip clock tab
+
+        webserver.on("/applyflipclock", HTTP_POST, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            auto color = [](const char* name, uint32_t current) -> uint32_t {
+                const String v = webserver.arg(name); // "#RRGGBB"
+                return v.length() == 7 && v[0] == '#' ? strtoul(v.c_str() + 1, NULL, 16) & 0xFFFFFF : current;
+            };
+            flipClockEnabled = webserver.hasArg("flipClock");
+            if (webserver.hasArg("flipHours")) {
+                const long hours = webserver.arg("flipHours").toInt();
+                flipClockHours = hours == 12 || hours == 24 ? (uint8_t)hours : FLIP_HOURS_AUTO;
+            }
+            if (webserver.hasArg("flipDateFmt")) flipDateFormat = cleanFlipDateFormat(webserver.arg("flipDateFmt"));
+            flipClockDate = webserver.hasArg("flipDate");
+            if (webserver.hasArg("flipAnim")) flipClockAnim = (uint16_t)constrain(webserver.arg("flipAnim").toInt(), 0L, (long)FLIP_ANIM_MAX);
+            flipDigitColor = color("flipDigit", flipDigitColor);
+            flipCardColor = color("flipCard", flipCardColor);
+            flipBgColor = color("flipBg", flipBgColor);
+            saveFlipClockSettings();
+            redirectTo("/?tab=flipuhr&msg=Settings%20saved");
+            });
+
         // Tab Wortuhr speichern; mit removeImage nur das Hintergrundbild loeschen
         // Save the word clock tab; with removeImage only delete the background picture
 
@@ -3340,6 +3389,7 @@
             wordClockColor = color("wordColor", wordClockColor);
             wordClockBg = color("wordBg", wordClockBg);
             wordClockUseImage = webserver.hasArg("wordImage");
+            if (webserver.hasArg("wordAdultShown")) wordClockAdult = webserver.hasArg("wordAdult"); // nur in der deutschen Oberflaeche / German interface only
             if (webserver.hasArg("wordAmPmShown")) wordClockAmPm = webserver.hasArg("wordAmPm"); // nur in der englischen Oberflaeche / English interface only
             saveWordClockSettings();
             redirectTo("/?tab=wortuhr&msg=Settings%20saved");
@@ -3488,6 +3538,19 @@
             preferences.putBool(PK_SMOOTH_MINUTE, smoothMinute);
             preferences.putBool(PK_SMOOTH_SECOND, smoothSecond);
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+            // Haken Analoguhr: Wortuhr und Flip-Uhr abschalten (ohne Haken bleibt die Anzeigeart)
+            // Analog clock checkbox: switch word and flip clock off (unticked the display mode stays)
+
+            if (webserver.hasArg("analogClock")) {
+                if (wordClockEnabled) {
+                    wordClockEnabled = false;
+                    saveWordClockSettings();
+                }
+                flipClockOff();
+            }
+#endif
             redirectTo("/?tab=zifferblatt&msg=Settings%20saved");
             });
 
@@ -4532,10 +4595,10 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
 
-            // Wortuhr: das Bild der Uhr zeigen und nach jedem neuen Bild nachladen, aufrecht gedreht
-            // Word clock: show the picture of the clock and reload it after every new one, turned upright
+            // Wortuhr oder Flip-Uhr: das Bild der Uhr zeigen und nach jedem neuen Bild nachladen, aufrecht gedreht
+            // Word or flip clock: show the picture of the clock and reload it after every new one, turned upright
 
-            if (wordClockEnabled) {
+            if (altClockActive()) {
                 chunk += "<div style='display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;'>";
                 chunk += "<label for='previewSizeSlider'>" + translate("Preview Size") + ":</label>";
                 chunk += "<input type='range' id='previewSizeSlider' min='" + String(PREVIEW_SIZE_MIN) + "' max='" + String(PREVIEW_SIZE_MAX) + "' step='10' value='" + String(previewSize) + "' style='width:200px;'>";
@@ -5316,9 +5379,9 @@
 
         webserver.on("/currentpreview", HTTP_GET, []() {
 #if BOARD_WAVESHARE_S3_LCD4
-            if (wordClockEnabled) {
+            if (altClockActive()) {
                 webserver.sendHeader("Cache-Control", "no-store");
-                sendWordThumbBmp(wordClockPresetParams());
+                sendWordThumbBmp(flipClockEnabled ? flipClockPresetParams() : wordClockPresetParams());
                 return;
             }
 #endif
@@ -5362,7 +5425,7 @@
             {
                 const int q = presets[index].url.indexOf('?');
                 const String query = q < 0 ? String("") : presets[index].url.substring(q + 1);
-                if (wordClockQueryIsWord(query)) {
+                if (altClockQuery(query)) {
                     sendWordThumbBmp(query);
                     return;
                 }
@@ -6102,6 +6165,12 @@
             chunk += "<form action='/applydisplaysettings' method='POST'>";
             chunk += "<div class='card'>";
 
+#if BOARD_WAVESHARE_S3_LCD4
+            // Gesetzt, solange weder Wortuhr noch Flip-Uhr laeuft / ticked while neither word nor flip clock is shown
+            chunk += checkboxRow("analogClock", !altClockActive(), translate("Analog clock"), translate("Shows the clock face with hands; ticking it switches word clock and flip clock off"));
+            chunk += "<hr>";
+#endif
+
             chunk += checkboxRow("showSecondHand", preferences.getBool(PK_SHOW_SECOND_HAND, true), translate("Show Seconds"), translate("Shows or hides the second hand on the clock face"), "cbShowSec");
 
             chunk += checkboxRow("stationMode", preferences.getBool(PK_STATION_MODE, true), translate("Train Station Mode"), translate("The second hand completes its lap in about 58.5 seconds and then waits at 60 until the minute changes, like a classic train station clock"), "cbStation");
@@ -6188,6 +6257,9 @@
                     chunk += String("<option value='0'") + (wordClockStyle == 0 ? " selected" : "") + ">Viertel nach / Viertel vor</option>";
                     chunk += String("<option value='1'") + (wordClockStyle == 1 ? " selected" : "") + ">Viertel / Dreiviertel</option>";
                     chunk += "</select></div>";
+                    chunk += "<input type='hidden' name='wordAdultShown' value='1'>";
+                    chunk += String("<div style='display:flex;align-items:center;gap:6px;white-space:nowrap;'><input type='checkbox' name='wordAdult' value='1' ") +
+                             (wordClockAdult ? "checked" : "") + " style='width:auto;margin:0;'>" + translate("All users are 18 or older") + "</div><br>"; // bewusst ohne Hinweis / deliberately without a hint
                 }
                 else { // AM/PM gibt es nur im Englischen / AM/PM exists only in English
                     chunk += "<input type='hidden' name='wordAmPmShown' value='1'>";
@@ -6253,6 +6325,50 @@
 
             chunk += "</div>"; // Ende panel-wortuhr
                                // end panel-wortuhr
+
+            webserver.sendContent(chunk);
+            chunk = "";
+
+            // Panel Flip-Uhr: Anzeige, Zeitformat, Farben und Umklappen
+            // Flip clock panel: display, time format, colours and flipping
+
+            chunk += "<div class='tabpanel panel-flipuhr'>";
+            chunk += "<form action='/applyflipclock' method='POST'>";
+            chunk += "<div class='card'>";
+            {
+                char digitHex[8], cardHex[8], bgHex[8];
+                snprintf(digitHex, sizeof(digitHex), "#%06lX", (unsigned long)flipDigitColor);
+                snprintf(cardHex, sizeof(cardHex), "#%06lX", (unsigned long)flipCardColor);
+                snprintf(bgHex, sizeof(bgHex), "#%06lX", (unsigned long)flipBgColor);
+                const String colorStyle = "style='width:80px;height:2.6rem;padding:2px;vertical-align:middle;'";
+
+                chunk += checkboxRow("flipClock", flipClockEnabled, translate("Flip clock"), translate("Shows a retro flip clock instead of the clock face. Clock sets switch between them"));
+                chunk += "<div>" + translate("Time format") + " " + infoTip(translate("Automatic: 12 hours with AM or PM in English, 24 hours in German"));
+                chunk += "<br><select name='flipHours'>";
+                for (const auto& option : { std::make_pair(0, "Automatic (by language)"), std::make_pair(24, "24 hours"), std::make_pair(12, "12 hours (AM/PM)") }) {
+                    chunk += "<option value='" + String(option.first) + "'" + (flipClockHours == option.first ? " selected" : "") + ">" + translate(option.second) + "</option>";
+                }
+                chunk += "</select></div>";
+                chunk += checkboxRow("flipDate", flipClockDate, translate("Show date"), translate("Small cards with the date below"));
+                chunk += "<div>" + translate("Date format") + " " + infoTip(translate("%a %A weekday short or long, %d %e day with or without leading zero, %m month number, %b %B month short or long, %y %Y year, %V calendar week. A space starts a new card (at most 4). Empty = default"));
+                chunk += "<br><input type='text' name='flipDateFmt' maxlength='" + String(FLIP_DATE_FMT_MAX) + "' value='" + escapeHtmlText(flipDateFormat) + "'";
+                chunk += " placeholder='" + String(flipDateFormatDefault()) + "'></div>";
+                chunk += "<div>" + translate("Digit colour") + " " + infoTip(translate("Colour of digits and letters"));
+                chunk += " <input type='color' name='flipDigit' value='" + String(digitHex) + "' " + colorStyle + "></div>";
+                chunk += "<div>" + translate("Card colour") + " " + infoTip(translate("Colour of the flap cards"));
+                chunk += " <input type='color' name='flipCard' value='" + String(cardHex) + "' " + colorStyle + "></div>";
+                chunk += "<div>" + translate("Background colour") + " " + infoTip(translate("Colour around the cards"));
+                chunk += " <input type='color' name='flipBg' value='" + String(bgHex) + "' " + colorStyle + "></div>";
+                chunk += "<div>" + translate("Flip duration") + " " + infoTip(translate("How long a card takes to flip over; 0 changes at once"));
+                chunk += " <output id='flipAnimOut'>" + String(flipClockAnim) + " ms</output>";
+                chunk += "<br><input type='range' name='flipAnim' min='0' max='" + String(FLIP_ANIM_MAX) + "' step='100' value='" + String(flipClockAnim) + "'";
+                chunk += " oninput=\"document.getElementById('flipAnimOut').textContent=this.value+' ms'\"></div>";
+            }
+            chunk += "</div>";
+            chunk += "<div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div>";
+            chunk += "</form>";
+            chunk += "</div>"; // Ende panel-flipuhr
+                               // end panel-flipuhr
 
             webserver.sendContent(chunk);
             chunk = "";
@@ -8099,12 +8215,12 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
 
-        // Bild der Wortuhr fuer die Vorschau, 480 x 480 RGB565 big-endian in der Lage des Panels
-        // Picture of the word clock for the preview, 480 x 480 RGB565 big-endian in panel orientation
+        // Bild der Wortuhr bzw. Flip-Uhr fuer die Vorschau, 480 x 480 RGB565 big-endian in der Lage des Panels
+        // Picture of the word or flip clock for the preview, 480 x 480 RGB565 big-endian in panel orientation
 
         webserver.on("/api/wordimg", HTTP_GET, []() {
-            const uint8_t* buf = (const uint8_t*)wordClockPicture();
-            if (!wordClockEnabled || !buf) {
+            const uint8_t* buf = (const uint8_t*)(flipClockEnabled ? (const uint16_t*)backgroundSprite.getBuffer() : wordClockPicture());
+            if (!altClockActive() || !buf) {
                 webserver.send(404, "text/plain", "no word clock picture");
                 return;
             }
