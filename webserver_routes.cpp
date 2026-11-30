@@ -15,7 +15,11 @@
     // aligned with SETTINGS_TAB_LABELS. Used by generateHtmlHeader(), the
     // start page's radio inputs, and generateSettingsTabNav().
 
-    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "helligkeit", "zeit", "rocrail", "status", "log" };
+#if BOARD_WAVESHARE_S3_LCD4
+    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
+#else
+    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
+#endif
 
     // Uebersetzungsschluessel je Tab (siehe translation.cpp). "Status"/"Log"
     // stehen bewusst am Ende (Diagnose nach dem Einrichtungsablauf).
@@ -25,10 +29,50 @@
     // deliberately last (diagnostics after the setup flow). "Rocrail" stays
     // untranslated, the same way "DCF77" stays a protocol name.
 
-    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+#if BOARD_WAVESHARE_S3_LCD4
+    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+#else
+    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+#endif
 
     static const size_t SETTINGS_TAB_COUNT = sizeof(SETTINGS_TAB_KEYS) / sizeof(SETTINGS_TAB_KEYS[0]);
 
+
+#if BOARD_WAVESHARE_S3_LCD4
+
+    // Miniatur eines Wortuhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
+    // Thumbnail of a word clock set as 16 bit BMP (RGB565, 100 x 100)
+
+    static void sendWordThumbBmp(const String& query) {
+        constexpr int N = 100;
+        constexpr uint32_t DATA = N * N * 2;
+        uint16_t* pixels = (uint16_t*)preferPsramMalloc(DATA);
+        if (!pixels || !wordClockThumb(query, N, pixels)) {
+            free(pixels);
+            webserver.send(500, "text/plain", "Failed to generate preview (out of memory?)");
+            return;
+        }
+        uint8_t header[66] = {};
+        header[0] = 'B'; header[1] = 'M';
+        *(uint32_t*)&header[2] = 66 + DATA;
+        *(uint32_t*)&header[10] = 66;
+        *(uint32_t*)&header[14] = 40;
+        *(int32_t*)&header[18] = N;
+        *(int32_t*)&header[22] = -N; // von oben nach unten / top-down
+        *(uint16_t*)&header[26] = 1;
+        *(uint16_t*)&header[28] = 16;
+        *(uint32_t*)&header[30] = 3; // BI_BITFIELDS
+        *(uint32_t*)&header[34] = DATA;
+        *(uint32_t*)&header[54] = 0xF800;
+        *(uint32_t*)&header[58] = 0x07E0;
+        *(uint32_t*)&header[62] = 0x001F;
+        webserver.setContentLength(66 + DATA);
+        webserver.send(200, "image/bmp", "");
+        webserver.sendContent((const char*)header, sizeof(header));
+        webserver.sendContent((const char*)pixels, DATA);
+        free(pixels);
+    }
+#endif
 
     // Generiert den HTML-Header für die Weboberfläche
     // Generates the HTML header for the web interface
@@ -421,6 +465,9 @@
     bool deleteFileWithSideEffects(const String& path) {
         if (!LittleFS.exists(path) || isProtectedFile(path)) return false;
         LittleFS.remove(path);
+#if BOARD_WAVESHARE_S3_LCD4
+        if (path == WORD_BG_PATH) wordClockImageChanged();
+#endif
 
         // Falls ein Zifferblatt oder Teil eines Zeigersatzes geloescht
         // wurde, alle Presets entfernen, die darauf verweisen.
@@ -623,7 +670,7 @@
         // aktiv ist - gruen bei bestehender Verbindung, sonst rot (Basis-
         // ".dot" ohne "ok"-Klasse ist bereits rot, siehe CSS oben).
 
-        // Only visible when the Rocrail master switch (Clock Setup tab) is
+        // Only visible when the Rocrail master switch (clock settings tab) is
         // on - green while connected, red otherwise (the base ".dot"
         // without the "ok" class is already red, see CSS above).
 
@@ -940,6 +987,9 @@
         sig += "|" + String(hubColor);
         sig += "|" + String(hubSize);
         sig += "|" + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? 1 : 0);
+#if BOARD_WAVESHARE_S3_LCD4
+        if (wordClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(wordClockPictureSeq()); // Wortuhr: Rotation und Bildzaehler / word clock: rotation and picture counter
+#endif
         if (TFT_HEIGHT <= CLOCK_HEIGHT) sig += "|" + String(infoOverlayRevision); // Uhrzeit/Datum/Wochentag auf dem Zifferblatt / time/date/weekday on the clock face
         return sig;
     }
@@ -1669,7 +1719,7 @@
     // Wert eines Parameters in einer Abfragezeichenfolge ("a=1&b=2"), URL-dekodiert; found zeigt, ob er vorkommt.
     // Value of a parameter in a query string ("a=1&b=2"), URL-decoded; found shows whether it occurs.
 
-    String queryParamValue(const String& query, const char* name, bool* found = nullptr) {
+    String queryParamValue(const String& query, const char* name, bool* found) {
         const String key = String(name) + "=";
         int pos = 0;
         while (pos <= (int)query.length()) {
@@ -1765,6 +1815,10 @@
         const int q = p.url.indexOf('?');
         if (q < 0) return false;
         const String query = p.url.substring(q + 1);
+#if BOARD_WAVESHARE_S3_LCD4
+        if (wordClockQueryIsWord(query)) return wordClockMatches(query);
+        if (wordClockEnabled) return false;
+#endif
         String face = queryParamValue(query, "face");
         if (face.startsWith("/")) face = face.substring(1);
         const String cur = selectedBackground.startsWith("/") ? selectedBackground.substring(1) : selectedBackground;
@@ -1947,6 +2001,31 @@
         }
 
    
+#if BOARD_WAVESHARE_S3_LCD4
+        if (modeHasArg("wordClock") || modeHasArg("wordStyle") || modeHasArg("wordColor") || modeHasArg("wordBg") || modeHasArg("wordImage") ||
+            modeHasArg("wordDim") || modeHasArg("wordFont") || modeHasArg("wordFade") || modeHasArg("wordAmPm")) {
+            auto on = [](const String& v) { return v == "1" || v.equalsIgnoreCase("true"); };
+            if (modeHasArg("wordClock")) wordClockEnabled = on(modeArg("wordClock"));
+            if (modeHasArg("wordStyle")) wordClockStyle = modeArg("wordStyle").toInt() == 1 ? 1 : 0;
+            if (modeHasArg("wordColor")) wordClockColor = strtoul(modeArg("wordColor").c_str(), NULL, 16) & 0xFFFFFF;
+            if (modeHasArg("wordBg")) wordClockBg = strtoul(modeArg("wordBg").c_str(), NULL, 16) & 0xFFFFFF;
+            if (modeHasArg("wordImage")) wordClockUseImage = on(modeArg("wordImage"));
+            if (modeHasArg("wordAmPm")) wordClockAmPm = on(modeArg("wordAmPm"));
+            if (modeHasArg("wordDim")) wordClockDim = (uint8_t)constrain(modeArg("wordDim").toInt(), 0L, (long)WORD_DIM_MAX);
+            if (modeHasArg("wordFont")) wordClockFont = (uint8_t)constrain(modeArg("wordFont").toInt(), 0L, (long)WORD_FONT_COUNT - 1);
+            if (modeHasArg("wordFade")) wordClockFade = (uint16_t)constrain(modeArg("wordFade").toInt(), 0L, (long)WORD_FADE_MAX);
+            saveWordClockSettings();
+        }
+        else if (modeHasArg("face") && wordClockEnabled) {
+
+            // Ein Zifferblatt gewaehlt (z. B. ein Set der Analoguhr): Wortuhr aus
+            // A clock face chosen (e.g. a set of the analog clock): word clock off
+
+            wordClockEnabled = false;
+            saveWordClockSettings();
+        }
+#endif
+
         if (modeHasArg("showSecondHand")) {
             String showSecondHandArg = modeArg("showSecondHand");
             showSecondHand = (showSecondHandArg == "1" || showSecondHandArg.equalsIgnoreCase("true")); // Konvertiere zu bool
@@ -2015,6 +2094,10 @@
             const int q = presets[i].url.indexOf('?');
             if (q < 0) return false;
             const String query = presets[i].url.substring(q + 1);
+#if BOARD_WAVESHARE_S3_LCD4
+            if (wordClockQueryIsWord(query)) return wordClockEnabled;
+            if (wordClockEnabled) return false;
+#endif
             String presetFace = queryParamValue(query, "face");
             if (presetFace.startsWith("/")) presetFace = presetFace.substring(1);
             return presetFace == face && queryParamValue(query, "handSet") == handSet;
@@ -2078,6 +2161,19 @@
         String previewFace, previewHandSet; // nur fuer Nabe und Sekundenzeiger / only for the hub and the second hand
         parsePresetForPreview(p.url, previewFace, previewHandSet, hubColor, hubSize, showSecond);
         return true;
+    }
+
+    bool presetPickWord(int pos, String& query) {
+#if BOARD_WAVESHARE_S3_LCD4
+        const std::vector<int> order = sortedPresetIndices();
+        if (pos < 0 || pos >= (int)order.size()) return false;
+        const String& url = presets[order[pos]].url;
+        const int q = url.indexOf('?');
+        query = q < 0 ? String("") : url.substring(q + 1);
+        return wordClockQueryIsWord(query);
+#else
+        return false;
+#endif
     }
 
     void presetPickApply(int pos) {
@@ -2815,10 +2911,17 @@
                 if (presets[i].name.equalsIgnoreCase(presetName)) {
                     if (!presets[i].url.isEmpty()) {
 
-                        // Redirect zur URL des Presets
-                        // Redirect to the preset's URL
+                        // Nur auf den Pfad weiterleiten: die gespeicherte Adresse kann leer sein, weil die Sets vor dem
+                        // Ermitteln der IP geladen werden
+                        // Redirect to the path only: the stored address can be empty, because the sets are loaded
+                        // before the IP is known
 
-                        redirectTo(presets[i].url, "Redirecting to preset URL..");
+                        String target = presets[i].url;
+                        if (target.startsWith("http://")) {
+                            const int path = target.indexOf('/', 7);
+                            target = path < 0 ? String("/") : target.substring(path);
+                        }
+                        redirectTo(target, "Redirecting to preset URL..");
                         //DEBUG_PRINTLN("[setPreset] Redirecting to preset: " + presetName + " -> " + presets[i].url);
                         return;
                     }
@@ -3207,86 +3310,64 @@
         // Anzeigeeinstellungen speichern
         // Save display settings
 
-        webserver.on("/applydisplaysettings", HTTP_POST, []() {
+#if BOARD_WAVESHARE_S3_LCD4
 
-            // In den Preferences speichern
-            // Save to Preferences
+        // Tab Wortuhr speichern; mit removeImage nur das Hintergrundbild loeschen
+        // Save the word clock tab; with removeImage only delete the background picture
 
-            stationMode = preferences.getBool(PK_STATION_MODE, false);
-            showSecondHand = preferences.getBool(PK_SHOW_SECOND_HAND, true);
-            smoothMinute = preferences.getBool(PK_SMOOTH_MINUTE, false);
-            smoothSecond = preferences.getBool(PK_SMOOTH_SECOND, false);
-
-
-            stationMode = webserver.hasArg("stationMode");
-            showSecondHand = webserver.hasArg("showSecondHand");
-            smoothMinute = webserver.hasArg("smoothMinute");
-            smoothSecond = webserver.hasArg("smoothSecond");
-
-            // Ohne Sekundenzeiger haben Bahnhofsmodus und sanfter Sekundenzeiger keine Bedeutung - aus, wie im Formular
-            // Without a second hand, station mode and smooth second hand have no meaning - off, as in the form
-
-            if (!showSecondHand) {
-                stationMode = false;
-                smoothSecond = false;
+        webserver.on("/applywordclock", HTTP_POST, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
             }
-
-
-            // Logging-Einstellung speichern - beim Ausschalten alle Logdateien loeschen und den Zaehler
-            // zuruecksetzen (deleteAllLogFiles()).
-
-            // Save the logging setting - when switching it off, delete all log files and reset the counter
-            // (deleteAllLogFiles()).
-
-            // Onboard-LED-Haken nur auswerten, wenn er gezeichnet wurde (Board mit LED)
-            // Evaluate the onboard LED checkbox only if it was rendered (board with an LED)
-
-            if (LED_BOARD >= 0) {
-                boardLedEnabled = webserver.hasArg("boardLed");
-                preferences.putBool(PK_BOARD_LED, boardLedEnabled);
-                if (!boardLedEnabled) setLedOff();
+            if (webserver.hasArg("removeImage")) {
+                LittleFS.remove(WORD_BG_PATH);
+                wordClockUseImage = false;
+                wordClockImageChanged();
+                saveWordClockSettings();
+                redirectTo("/?tab=wortuhr&msg=Settings%20saved");
+                return;
             }
+            auto color = [](const char* name, uint32_t current) -> uint32_t {
+                const String v = webserver.arg(name); // "#RRGGBB"
+                return v.length() == 7 && v[0] == '#' ? strtoul(v.c_str() + 1, NULL, 16) & 0xFFFFFF : current;
+            };
+            wordClockEnabled = webserver.hasArg("wordClock");
+            if (webserver.hasArg("wordStyle")) wordClockStyle = webserver.arg("wordStyle").toInt() == 1 ? 1 : 0; // nur in der deutschen Oberflaeche / German interface only
+            if (webserver.hasArg("wordDim")) wordClockDim = (uint8_t)constrain(webserver.arg("wordDim").toInt(), 0L, (long)WORD_DIM_MAX);
+            if (webserver.hasArg("wordFont")) wordClockFont = (uint8_t)constrain(webserver.arg("wordFont").toInt(), 0L, (long)WORD_FONT_COUNT - 1);
+            if (webserver.hasArg("wordFade")) wordClockFade = (uint16_t)constrain(webserver.arg("wordFade").toInt(), 0L, (long)WORD_FADE_MAX);
+            wordClockColor = color("wordColor", wordClockColor);
+            wordClockBg = color("wordBg", wordClockBg);
+            wordClockUseImage = webserver.hasArg("wordImage");
+            if (webserver.hasArg("wordAmPmShown")) wordClockAmPm = webserver.hasArg("wordAmPm"); // nur in der englischen Oberflaeche / English interface only
+            saveWordClockSettings();
+            redirectTo("/?tab=wortuhr&msg=Settings%20saved");
+            });
+#endif
 
+        // WLAN-Optionen im Tab WLAN
+        // WiFi options in the WiFi tab
+
+        webserver.on("/applywifioptions", HTTP_POST, []() {
+            wifiActive = webserver.hasArg("wifiActive");
+            preferences.putBool(PK_WIFI_ACTIVE, wifiActive);
+
+            // Uhrzeit aus offenen WLANs beim Start (siehe fetchTimeFromOpenWifi())
+            // Time from open WiFis at boot (see fetchTimeFromOpenWifi())
+
+            preferences.putBool(PK_OPEN_WIFI_TIME, webserver.hasArg("openWifiTime"));
+            redirectTo("/?tab=wlan&msg=Settings%20saved");
+            });
+
+        // Tab TFT: Touch-Bedienung und Rotation (der Displaytyp hat die eigene Route /save_displaytype)
+        // TFT tab: touch control and rotation (the display type has its own route /save_displaytype)
+
+        webserver.on("/applytftsettings", HTTP_POST, []() {
 #if BOARD_WAVESHARE_S3_LCD4
             touchEnabled = webserver.hasArg("touchOn");
             preferences.putBool(PK_TOUCH_ENABLED, touchEnabled);
 #endif
-
-            // DCF77-LED nur speichern, wenn die Checkbox ueberhaupt gerendert
-            // wurde (Hardware da + dcf77Confirmed) - sonst wuerde jedes Speichern
-            // vor Erstsync die Einstellung unbemerkt auf "aus" ueberschreiben.
-
-            // Only save the DCF77 LED setting when the checkbox was actually
-            // rendered (hardware present + dcf77Confirmed) - otherwise every
-            // save before first sync would silently overwrite it to "off".
-
-            if (dcf77Confirmed && LED_BOARD >= 0) {
-                dcfSyncLedEnabled = webserver.hasArg("dcfSyncLed");
-                preferences.putBool(PK_DCF_SYNC_LED, dcfSyncLedEnabled);
-            }
-
-            wifiActive = webserver.hasArg("wifiActive");
-            preferences.putBool(PK_WIFI_ACTIVE, wifiActive);
-
-            // Uhrzeit aus offenen WLANs beim Start (Kaestchen im Tab Uhr Einstellungen, siehe fetchTimeFromOpenWifi())
-            // Time from open WiFis at boot (checkbox in the Clock Setup tab, see fetchTimeFromOpenWifi())
-
-            preferences.putBool(PK_OPEN_WIFI_TIME, webserver.hasArg("openWifiTime"));
-
-            // Rocrail-Master-Schalter: schaltet Nutzung und Sichtbarkeit des
-            // Rocrail-Tabs frei (siehe generateSettingsTabNav()). Beim
-            // Deaktivieren eine evtl. offene Verbindung sofort trennen.
-
-            // Rocrail master switch: unlocks use and visibility of the
-            // Rocrail tab (see generateSettingsTabNav()). When disabling,
-            // immediately close any open connection.
-
-            setRocrailEnabled(webserver.hasArg("rocrailEnabled"));
-
-            preferences.putBool(PK_STATION_MODE, stationMode);
-            preferences.putBool(PK_SHOW_SECOND_HAND, showSecondHand);
-            preferences.putBool(PK_SMOOTH_MINUTE, smoothMinute);
-            preferences.putBool(PK_SMOOTH_SECOND, smoothSecond);
 
             // Rotation validieren, dann gemeinsam uebernehmen. Bewusst NICHT
             // argToIntClamped() (klemmt ungueltige Werte statt sie zu verwerfen) -
@@ -3336,7 +3417,76 @@
                                       // redraw with new orientation
                 loadHandSprites();
             }
+            redirectTo("/?tab=tft&msg=Settings%20saved");
+            });
 
+        webserver.on("/applydisplaysettings", HTTP_POST, []() {
+
+            // In den Preferences speichern
+            // Save to Preferences
+
+            stationMode = preferences.getBool(PK_STATION_MODE, false);
+            showSecondHand = preferences.getBool(PK_SHOW_SECOND_HAND, true);
+            smoothMinute = preferences.getBool(PK_SMOOTH_MINUTE, false);
+            smoothSecond = preferences.getBool(PK_SMOOTH_SECOND, false);
+
+
+            stationMode = webserver.hasArg("stationMode");
+            showSecondHand = webserver.hasArg("showSecondHand");
+            smoothMinute = webserver.hasArg("smoothMinute");
+            smoothSecond = webserver.hasArg("smoothSecond");
+
+            // Ohne Sekundenzeiger haben Bahnhofsmodus und sanfter Sekundenzeiger keine Bedeutung - aus, wie im Formular
+            // Without a second hand, station mode and smooth second hand have no meaning - off, as in the form
+
+            if (!showSecondHand) {
+                stationMode = false;
+                smoothSecond = false;
+            }
+
+
+            // Logging-Einstellung speichern - beim Ausschalten alle Logdateien loeschen und den Zaehler
+            // zuruecksetzen (deleteAllLogFiles()).
+
+            // Save the logging setting - when switching it off, delete all log files and reset the counter
+            // (deleteAllLogFiles()).
+
+            // Onboard-LED-Haken nur auswerten, wenn er gezeichnet wurde (Board mit LED)
+            // Evaluate the onboard LED checkbox only if it was rendered (board with an LED)
+
+            if (LED_BOARD >= 0) {
+                boardLedEnabled = webserver.hasArg("boardLed");
+                preferences.putBool(PK_BOARD_LED, boardLedEnabled);
+                if (!boardLedEnabled) setLedOff();
+            }
+
+            // DCF77-LED nur speichern, wenn die Checkbox ueberhaupt gerendert
+            // wurde (Hardware da + dcf77Confirmed) - sonst wuerde jedes Speichern
+            // vor Erstsync die Einstellung unbemerkt auf "aus" ueberschreiben.
+
+            // Only save the DCF77 LED setting when the checkbox was actually
+            // rendered (hardware present + dcf77Confirmed) - otherwise every
+            // save before first sync would silently overwrite it to "off".
+
+            if (dcf77Confirmed && LED_BOARD >= 0) {
+                dcfSyncLedEnabled = webserver.hasArg("dcfSyncLed");
+                preferences.putBool(PK_DCF_SYNC_LED, dcfSyncLedEnabled);
+            }
+
+            // Rocrail-Master-Schalter: schaltet Nutzung und Sichtbarkeit des
+            // Rocrail-Tabs frei (siehe generateSettingsTabNav()). Beim
+            // Deaktivieren eine evtl. offene Verbindung sofort trennen.
+
+            // Rocrail master switch: unlocks use and visibility of the
+            // Rocrail tab (see generateSettingsTabNav()). When disabling,
+            // immediately close any open connection.
+
+            setRocrailEnabled(webserver.hasArg("rocrailEnabled"));
+
+            preferences.putBool(PK_STATION_MODE, stationMode);
+            preferences.putBool(PK_SHOW_SECOND_HAND, showSecondHand);
+            preferences.putBool(PK_SMOOTH_MINUTE, smoothMinute);
+            preferences.putBool(PK_SMOOTH_SECOND, smoothSecond);
 
             redirectTo("/?tab=zifferblatt&msg=Settings%20saved");
             });
@@ -4380,6 +4530,40 @@
 
             String previewSig = currentPreviewSignature();
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+            // Wortuhr: das Bild der Uhr zeigen und nach jedem neuen Bild nachladen, aufrecht gedreht
+            // Word clock: show the picture of the clock and reload it after every new one, turned upright
+
+            if (wordClockEnabled) {
+                chunk += "<div style='display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;'>";
+                chunk += "<label for='previewSizeSlider'>" + translate("Preview Size") + ":</label>";
+                chunk += "<input type='range' id='previewSizeSlider' min='" + String(PREVIEW_SIZE_MIN) + "' max='" + String(PREVIEW_SIZE_MAX) + "' step='10' value='" + String(previewSize) + "' style='width:200px;'>";
+                chunk += "<span id='previewSizeValue'>" + String(previewSize) + "</span>&nbsp;px";
+                chunk += "</div>";
+                chunk += "<canvas id='wordPreview' width='480' height='480' style='display:block;margin:20px auto;width:" + String(previewSize) +
+                         "px;max-width:100%;border:3px solid #333;background:#000;'></canvas>";
+                chunk += "<script>(function(){var cv=document.getElementById('wordPreview'),ctx=cv.getContext('2d');";
+                chunk += "var sl=document.getElementById('previewSizeSlider'),out=document.getElementById('previewSizeValue');";
+                chunk += "var sig='" + escapeForJsStringLiteral(previewSig, '\'') + "';";
+                chunk += "function turn(){var m=sig.match(/\\|w(\\d)\\./);cv.style.transform='rotate('+(m?-90*(m[1]&3):0)+'deg)';}";
+                chunk += "function load(){fetch('/api/wordimg',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.arrayBuffer();}).then(function(ab){";
+                chunk += "var b=new Uint8Array(ab);if(b.length<460800)return;var id=ctx.createImageData(480,480);for(var i=0;i<230400;i++){var v=(b[2*i]<<8)|b[2*i+1];";
+                chunk += "id.data[4*i]=(v>>11)*255/31;id.data[4*i+1]=((v>>5)&63)*255/63;id.data[4*i+2]=(v&31)*255/31;id.data[4*i+3]=255;}";
+                chunk += "ctx.putImageData(id,0,0);}).catch(function(){});}";
+                chunk += "function poll(){fetch('/api/currentTime',{cache:'no-store'}).then(function(r){return r.json();}).then(function(t){";
+                chunk += "if(t.previewSig===sig)return;sig=t.previewSig;if(sig.indexOf('|w')<0){location.reload();return;}turn();load();";
+                chunk += "}).catch(function(){}).then(function(){setTimeout(poll,3000);});}";
+                chunk += "sl.addEventListener('input',function(){cv.style.width=sl.value+'px';out.textContent=sl.value;});";
+                chunk += "sl.addEventListener('change',function(){fetch('/api/setPreviewSize?size='+sl.value,{cache:'no-store'}).catch(function(){});});";
+                chunk += "turn();load();setTimeout(poll,3000);})();</script>";
+                chunk += "</body></html>";
+                webserver.sendContent(chunk);
+                webserver.sendContent("");
+                return;
+            }
+#endif
+
             // Zeiger als eigene Bilder ueber /previewhand (zeilenweise gestreamt) statt eingebettet - drei
             // eingebettete PNGs brauchten zusammen mehr Speicher, als ohne PSRAM frei ist. Breite wie auf dem Display.
 
@@ -5131,6 +5315,13 @@
 #endif
 
         webserver.on("/currentpreview", HTTP_GET, []() {
+#if BOARD_WAVESHARE_S3_LCD4
+            if (wordClockEnabled) {
+                webserver.sendHeader("Cache-Control", "no-store");
+                sendWordThumbBmp(wordClockPresetParams());
+                return;
+            }
+#endif
             String face = preferences.getString(PK_BACKGROUND, "/face_default.bmp");
             String handSet = preferences.getString(PK_HANDSET, "");
             if (handSet.isEmpty()) handSet = "default";
@@ -5167,6 +5358,16 @@
                 webserver.send(404, "text/plain", "preset not found");
                 return;
             }
+#if BOARD_WAVESHARE_S3_LCD4
+            {
+                const int q = presets[index].url.indexOf('?');
+                const String query = q < 0 ? String("") : presets[index].url.substring(q + 1);
+                if (wordClockQueryIsWord(query)) {
+                    sendWordThumbBmp(query);
+                    return;
+                }
+            }
+#endif
 
             String face, handSet;
             uint16_t hubColorRgb565;
@@ -5810,6 +6011,15 @@
             chunk += "<br><br>";
             chunk += "<button type='submit'>" + translate("Save WiFi settings") + "</button></form><hr>";
 
+            // WLAN-Optionen mit eigenem Speichern-Knopf
+            // WiFi options with their own save button
+
+            chunk += "<form action='/applywifioptions' method='POST'><div class='card'>";
+            chunk += checkboxRow("wifiActive", wifiActive, translate("Reconnect WiFi"), translate("Automatically tries to reconnect if the WiFi connection is lost"));
+            chunk += checkboxRow("openWifiTime", preferences.getBool(PK_OPEN_WIFI_TIME, true), translate("Get the time from open WiFis"),
+                                 translate("Only at boot, if the clock cannot connect to any stored WiFi (out of range or no access, e.g. a wrong password) and there is no RTC: the clock briefly connects to up to six open WiFis nearby (60 seconds at most) and gets the time via NTP or from the login page of the hotspot (also via HTTPS), then disconnects again. Every step is written to the log. These are networks of others - only use it if allowed"));
+            chunk += "</div><div style='text-align:center;'><button type='submit'>" + translate("Save") + "</button></div></form><hr>";
+
             webserver.sendContent(chunk);
             chunk = "";
 
@@ -5919,10 +6129,6 @@
             chunk += "function upd(){deps.forEach(function(c){if(!show.checked){if(!c.disabled)c.dataset.was=c.checked?'1':'0';c.checked=false;}else if(c.disabled){c.checked=c.dataset.was==='1';}";
             chunk += "c.disabled=!show.checked;c.parentNode.style.opacity=show.checked?'':'0.45';});}show.addEventListener('change',upd);upd();})();</script>";
 
-            chunk += checkboxRow("wifiActive", wifiActive, translate("Reconnect WiFi"), translate("Automatically tries to reconnect if the WiFi connection is lost"));
-            chunk += checkboxRow("openWifiTime", preferences.getBool(PK_OPEN_WIFI_TIME, true), translate("Get the time from open WiFis"),
-                                 translate("Only at boot, if the clock cannot connect to any stored WiFi (out of range or no access, e.g. a wrong password) and there is no RTC: the clock briefly connects to up to six open WiFis nearby (60 seconds at most) and gets the time via NTP or from the login page of the hotspot (also via HTTPS), then disconnects again. Every step is written to the log. These are networks of others - only use it if allowed"));
-
             // Default aus - schaltet Nutzung und Sichtbarkeit des separaten
             // Rocrail-Tabs frei (siehe generateSettingsTabNav()).
 
@@ -5938,10 +6144,6 @@
                 chunk += checkboxRow("boardLed", boardLedEnabled, translate("Onboard LED"), translate("Unchecked, the LED on the board stays off completely: not at start, not on web access, not on DCF77 reception and not on WPS"));
             }
 
-#if BOARD_WAVESHARE_S3_LCD4
-            chunk += checkboxRow("touchOn", touchEnabled, translate("Touch control"), translate("Unchecked, all touch functions of the display are ignored and the hints in the corners are not shown"));
-#endif
-
             // Nur sichtbar mit DCF77-Hardware UND dcf77Confirmed - ohne je
             // erkanntes Signal soll die Option gar nicht erst auftauchen.
             // Boards ohne LED (LED_BOARD -1) zeigen sie ebenfalls nicht.
@@ -5953,6 +6155,115 @@
             if (dcf77Confirmed && LED_BOARD >= 0) {
                 chunk += checkboxRow("dcfSyncLed", dcfSyncLedEnabled, translate("DCF77 Sync LED Blink"), translate("Flashes the LED for every received DCF77 pulse while the clock is still acquiring the time signal"));
             }
+
+            chunk += "</div>";
+            chunk += "<div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div>";
+            chunk += "</form>";
+
+            chunk += "</div>"; // Ende panel-zifferblatt
+                               // end panel-zifferblatt
+
+            webserver.sendContent(chunk);
+            chunk = "";
+
+#if BOARD_WAVESHARE_S3_LCD4
+
+            // Panel Wortuhr: Anzeige, Farben und Hintergrundbild
+            // Word clock panel: display, colours and background picture
+
+            chunk += "<div class='tabpanel panel-wortuhr'>";
+            chunk += "<form action='/applywordclock' method='POST'>";
+            chunk += "<div class='card'>";
+            {
+                char fgHex[8], bgHex[8];
+                snprintf(fgHex, sizeof(fgHex), "#%06lX", (unsigned long)wordClockColor);
+                snprintf(bgHex, sizeof(bgHex), "#%06lX", (unsigned long)wordClockBg);
+                const bool hasImage = LittleFS.exists(WORD_BG_PATH);
+                const String colorStyle = "style='width:80px;height:2.6rem;padding:2px;vertical-align:middle;'";
+
+                chunk += checkboxRow("wordClock", wordClockEnabled, translate("Word clock"), translate("Shows the time in words instead of the clock face. Clock sets switch between both"));
+                if (currentLanguage == "de") { // die Sprechweise gibt es nur im Deutschen / the phrasing exists only in German
+                    chunk += "<div>" + translate("Phrasing") + " " + infoTip(translate("How quarter past and quarter to are said in the German word clock"));
+                    chunk += "<br><select name='wordStyle'>";
+                    chunk += String("<option value='0'") + (wordClockStyle == 0 ? " selected" : "") + ">Viertel nach / Viertel vor</option>";
+                    chunk += String("<option value='1'") + (wordClockStyle == 1 ? " selected" : "") + ">Viertel / Dreiviertel</option>";
+                    chunk += "</select></div>";
+                }
+                else { // AM/PM gibt es nur im Englischen / AM/PM exists only in English
+                    chunk += "<input type='hidden' name='wordAmPmShown' value='1'>";
+                    chunk += checkboxRow("wordAmPm", wordClockAmPm, "Show AM/PM", "AM or PM at the end of the last row; without it TEN and OCLOCK have a gap between them");
+                }
+                chunk += "<div>" + translate("Font") + " " + infoTip(translate("Font of the letters"));
+                chunk += "<br><select name='wordFont'>";
+                for (uint8_t n = 0; n < WORD_FONT_COUNT; n++) {
+                    chunk += "<option value='" + String(n) + "'" + (wordClockFont == n ? " selected" : "") + ">" + wordClockFontName(n) + "</option>";
+                }
+                chunk += "</select></div>";
+                chunk += "<div>" + translate("Letter colour") + " " + infoTip(translate("Colour of the lit letters; the others shimmer in it with the intensity below"));
+                chunk += " <input type='color' name='wordColor' value='" + String(fgHex) + "' " + colorStyle + "></div>";
+                chunk += "<div>" + translate("Intensity of the dark letters") + " " + infoTip(translate("How strongly the letters which are not lit can be seen; 0 hides them"));
+                chunk += " <output id='wordDimOut'>" + String(wordClockDim) + " %</output>";
+                chunk += "<br><input type='range' name='wordDim' min='0' max='" + String(WORD_DIM_MAX) + "' value='" + String(wordClockDim) + "'";
+                chunk += " oninput=\"document.getElementById('wordDimOut').textContent=this.value+' %'\"></div>";
+                chunk += "<div>" + translate("Fade on change") + " " + infoTip(translate("Duration of the cross-fade from the old words to the new ones; 0 switches at once"));
+                chunk += " <output id='wordFadeOut'>" + String(wordClockFade) + " ms</output>";
+                chunk += "<br><input type='range' name='wordFade' min='0' max='" + String(WORD_FADE_MAX) + "' step='100' value='" + String(wordClockFade) + "'";
+                chunk += " oninput=\"document.getElementById('wordFadeOut').textContent=this.value+' ms'\"></div>";
+                chunk += "<div>" + translate("Background colour") + " " + infoTip(translate("Colour behind the letters when no picture is shown"));
+                chunk += " <input type='color' id='wordBg' name='wordBg' value='" + String(bgHex) + "' " + colorStyle + "></div>";
+                chunk += "<hr>";
+
+                if (hasImage) {
+                    chunk += checkboxRow("wordImage", wordClockUseImage, translate("Picture as background"), translate("Shows the uploaded picture instead of the background colour"));
+                }
+                else {
+                    chunk += "<div>" + translate("No picture uploaded yet") + "</div>";
+                }
+                chunk += "<div>" + translate("Background picture") + " " + infoTip(translate("The picture is cropped to a square and scaled to 480 x 480 in the browser, stored right away and shown as background"));
+                chunk += "<br><input type='file' id='wordImgFile' accept='image/*'></div>";
+                chunk += "<div id='wordImgBusy' style='display:none;'>" + translate("Uploading picture") + " ..</div>";
+                chunk += "<div id='wordImgFail' style='display:none;color:var(--bad);'>" + translate("Upload failed") + "</div>";
+            }
+            chunk += "</div>";
+            chunk += "<div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div>";
+            chunk += "</form>";
+            if (LittleFS.exists(WORD_BG_PATH)) {
+                chunk += "<form action='/applywordclock' method='POST' style='text-align:center;'>";
+                chunk += "<button type='submit' name='removeImage' value='1' style='max-width:300px;'>" + translate("Remove picture") + "</button></form>";
+            }
+
+            // Bild im Browser auf 480x480 bringen (Mitte, 24-Bit-BMP) und als wordbg.bmp hochladen
+            // Bring the picture to 480x480 in the browser (centre, 24-bit BMP) and upload it as wordbg.bmp
+
+            chunk += "<script>(function(){var f=document.getElementById('wordImgFile');";
+            chunk += "function show(id,on){document.getElementById(id).style.display=on?'':'none';}";
+            chunk += "function fail(){show('wordImgBusy',false);show('wordImgFail',true);f.value='';}";
+            chunk += "f.addEventListener('change',function(){var file=f.files[0];if(!file)return;show('wordImgFail',false);show('wordImgBusy',true);";
+            chunk += "var img=new Image();img.onerror=fail;img.onload=function(){var N=480,c=document.createElement('canvas');c.width=c.height=N;";
+            chunk += "var x=c.getContext('2d');x.fillStyle=document.getElementById('wordBg').value;x.fillRect(0,0,N,N);";
+            chunk += "var k=Math.max(N/img.width,N/img.height),w=img.width*k,h=img.height*k;x.drawImage(img,(N-w)/2,(N-h)/2,w,h);URL.revokeObjectURL(img.src);";
+            chunk += "var d=x.getImageData(0,0,N,N).data,row=N*3,b=new Uint8Array(54+row*N),v=new DataView(b.buffer);";
+            chunk += "b[0]=66;b[1]=77;v.setUint32(2,b.length,true);v.setUint32(10,54,true);v.setUint32(14,40,true);v.setInt32(18,N,true);";
+            chunk += "v.setInt32(22,N,true);v.setUint16(26,1,true);v.setUint16(28,24,true);v.setUint32(34,row*N,true);";
+            chunk += "for(var y=0;y<N;y++)for(var i=0;i<N;i++){var s=((N-1-y)*N+i)*4,o=54+y*row+i*3;b[o]=d[s+2];b[o+1]=d[s+1];b[o+2]=d[s];}";
+            chunk += "var fd=new FormData();fd.append('upload',new Blob([b]),'wordbg.bmp');";
+            chunk += "fetch('/upload',{method:'POST',body:fd,redirect:'manual'}).then(function(r){if(!(r.ok||r.type==='opaqueredirect'))throw 0;";
+            chunk += "location.href='/?tab=wortuhr&msg=Settings%20saved';}).catch(fail);};";
+            chunk += "img.src=URL.createObjectURL(file);});})();</script>";
+
+            chunk += "</div>"; // Ende panel-wortuhr
+                               // end panel-wortuhr
+
+            webserver.sendContent(chunk);
+            chunk = "";
+#endif
+
+            // Panel TFT: Displaytyp, Rotation, Touch-Bedienung
+            // TFT panel: display type, rotation, touch control
+
+            chunk += "<div class='tabpanel panel-tft'>";
+            chunk += "<form action='/applytftsettings' method='POST'>";
+            chunk += "<div class='card'>";
 
             // Displaytyp wie in flashESP (Werte = parseDisplayName(), nur Typen dieses Boards), ohne
             // name-Attribut. Wirkt nach Sicherheitsabfrage sofort per eigenem POST an /save_displaytype; nur
@@ -6026,12 +6337,15 @@
                 chunk += "<small>" + translate("Set a display that is not physically connected to n.a. - it then stays black and the clock face is neither drawn nor calculated for it. Boot, access point and code messages still appear on both displays until the clock takes over") + ".</small><br><br>";
             }
 
+#if BOARD_WAVESHARE_S3_LCD4
+            chunk += checkboxRow("touchOn", touchEnabled, translate("Touch control"), translate("Unchecked, all touch functions of the display are ignored and the hints in the corners are not shown"));
+#endif
+
             chunk += "</div>";
             chunk += "<div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div>";
             chunk += "</form>";
-
-            chunk += "</div>"; // Ende panel-zifferblatt
-                               // end panel-zifferblatt
+            chunk += "</div>"; // Ende panel-tft
+                               // end panel-tft
 
             webserver.sendContent(chunk);
             chunk = "";
@@ -7783,6 +8097,26 @@
         // Das zuletzt gezeichnete Bild (backgroundSprite, mit Zeigern), RGB565 big-endian, CLOCK_WIDTH x CLOCK_HEIGHT.
         // The last drawn frame (backgroundSprite, with hands), RGB565 big-endian, CLOCK_WIDTH x CLOCK_HEIGHT.
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+        // Bild der Wortuhr fuer die Vorschau, 480 x 480 RGB565 big-endian in der Lage des Panels
+        // Picture of the word clock for the preview, 480 x 480 RGB565 big-endian in panel orientation
+
+        webserver.on("/api/wordimg", HTTP_GET, []() {
+            const uint8_t* buf = (const uint8_t*)wordClockPicture();
+            if (!wordClockEnabled || !buf) {
+                webserver.send(404, "text/plain", "no word clock picture");
+                return;
+            }
+            const size_t total = (size_t)480 * 480 * 2;
+            webserver.setContentLength(total);
+            webserver.send(200, "application/octet-stream", "");
+            for (size_t off = 0; off < total; off += 4096) {
+                webserver.sendContent((const char*)buf + off, min((size_t)4096, total - off));
+            }
+            });
+#endif
+
         webserver.on("/api/frameimg", HTTP_GET, []() {
             const uint8_t* buf = (const uint8_t*)backgroundSprite.getBuffer();
             if (!buf || backgroundSprite.width() != CLOCK_WIDTH || backgroundSprite.height() != CLOCK_HEIGHT) {
@@ -7846,12 +8180,12 @@
             uint8_t newType;
             bool newBacklight;
             if (!parseDisplayName(webserver.arg("display"), newType, newBacklight)) {
-                redirectTo("/?tab=zifferblatt");
+                redirectTo("/?tab=tft");
                 return;
             }
             if (newType == displayType) {
                 setBacklightMode(newBacklight);
-                redirectTo("/?tab=zifferblatt&msg=Settings%20saved");
+                redirectTo("/?tab=tft&msg=Settings%20saved");
                 return;
             }
             setDisplayType(newType, newBacklight);
@@ -8385,13 +8719,18 @@
         lower.toLowerCase();
         if (!lower.endsWith(".bmp")) return "/" + name;
         name = name.substring(0, name.length() - 4) + ".bmp";
+#if BOARD_WAVESHARE_S3_LCD4
+        const bool wordBg = name == "wordbg.bmp"; // Hintergrundbild der Wortuhr behaelt seinen Namen / the word clock background keeps its name
+#else
+        const bool wordBg = false;
+#endif
         if (uri == "/uploadhandset" && !name.startsWith("hand_set") && !name.startsWith("face_") && !name.startsWith("strip_")) {
             if (name.startsWith("hand_")) name = name.substring(5);
             else if (name.startsWith("hand")) name = name.substring(4);
             if (name.startsWith("set")) name = name.substring(3);
             name = "hand_set" + name;
         }
-        else if (uri == "/upload" && !name.startsWith("face_") && !name.startsWith("hand_set") && !name.startsWith("strip_")) {
+        else if (uri == "/upload" && !wordBg && !name.startsWith("face_") && !name.startsWith("hand_set") && !name.startsWith("strip_")) {
             name = "face_" + name;
         }
         return "/" + name;
@@ -8431,7 +8770,12 @@
                               (uploadFilePath.endsWith(".ttf") || uploadFilePath.endsWith(".otf") ||
                                uploadFilePath.endsWith(".woff") || uploadFilePath.endsWith(".woff2"));
             bool isStripVlw = uploadFilePath.startsWith("/stripfont_") && uploadFilePath.endsWith(".vlw");
-            if (!isFontFile && !isStripVlw && (!uploadFilePath.endsWith(".bmp") ||
+#if BOARD_WAVESHARE_S3_LCD4
+            const bool isWordBg = uploadFilePath == WORD_BG_PATH; // Hintergrundbild der Wortuhr / word clock background picture
+#else
+            const bool isWordBg = false;
+#endif
+            if (!isFontFile && !isStripVlw && !isWordBg && (!uploadFilePath.endsWith(".bmp") ||
                 !(uploadFilePath.startsWith("/face_") || uploadFilePath.startsWith("/hand_set") ||
                   (uploadFilePath.startsWith("/strip_") && TFT_HEIGHT > CLOCK_HEIGHT)))) {
                 DEBUG_PRINTLN("[UPLOAD] Invalid filename: must start with 'face_', 'hand_set' or 'strip_' (display with strip) and end with '.bmp' : " + uploadFilePath + " (from " + webserver.client().remoteIP().toString() + ")");
@@ -8505,6 +8849,20 @@
 
                       //  bool isHand = uploadFilePath.indexOf("hour") > 0 || uploadFilePath.indexOf("minute") > 0 || uploadFilePath.indexOf("second") > 0;
 
+#if BOARD_WAVESHARE_S3_LCD4
+                        if (uploadFilePath == WORD_BG_PATH) {
+                            if (!scaleAndSaveBmp(WORD_BG_PATH, WORD_BG_PATH, 480, 480)) {
+                                LittleFS.remove(WORD_BG_PATH);
+                                uploadSuccess = false;
+                            }
+                            else {
+                                wordClockUseImage = true; // hochgeladen = anzeigen / uploaded = show it
+                                saveWordClockSettings();
+                            }
+                            wordClockImageChanged();
+                            return;
+                        }
+#endif
                         if (uploadFilePath.startsWith("/face_")) {
                             DEBUG_PRINTLN("[UPLOAD] Detected Clock Face upload (from " + webserver.client().remoteIP().toString() + ")");
 

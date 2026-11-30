@@ -46,6 +46,8 @@
     void redirectTo(const String& location, const String& body = "") ;
     String beginPage() ;
     void updateNtpServersFromRequest() ;
+    String queryParamValue(const String& query, const char* name, bool* found = nullptr) ; // Wert aus einer Abfragezeichenfolge / value from a query string
+    bool presetPickWord(int pos, String& query) ; // Set der Touch-Auswahl ist eine Wortuhr / set of the touch picker is a word clock
     void switchPreset(int direction) ;
     int presetPickCount() ; // Presets fuer die Touch-Auswahl / presets for the touch picker
     bool presetPickInfo(int pos, String& name, String& face, String& handSet, bool& active, uint16_t& hubColor, uint8_t& hubSize, bool& showSecond) ;

@@ -25,6 +25,7 @@ Wahrheitswerte sind `1` oder `true` (Groß-/Kleinschreibung egal), alles andere 
 |---|---|---|---|
 | `/api/setMode` | GET | siehe unten | Stellt Zifferblatt, Zeigersatz und weitere Einstellungen um; nicht genannte Werte bleiben |
 | `/api/setPreset` | GET | `name` | Wendet ein gespeichertes Preset an (Leerzeichen werden zu `_`); `404`, wenn es das Preset nicht gibt |
+| `/api/wordimg` | GET | – | ESP32-S3-Touch-LCD-4: Bild der Wortuhr, 480 × 480 RGB565 (Big-Endian) in der Lage des Panels; `404`, solange die Wortuhr aus ist |
 | `/api/createPreset` | POST | `name` (optional) | Legt aus den aktuellen Einstellungen ein Preset an, solange ein Platz frei ist |
 | `/api/partialUpdate` | GET | `enabled=0\|1` (optional) | Teilbilder ein oder aus; ohne Parameter nur Abfrage |
 | `/api/testBrightness` | POST | `value=0..255` | Zeigt den Helligkeitswert eine Weile auf der Uhr |
@@ -44,6 +45,7 @@ Wahrheitswerte sind `1` oder `true` (Groß-/Kleinschreibung egal), alles andere 
 | `hubSize`, `hubColor` | Nabe: Größe in Pixel, Farbe als `RRGGBB` (hex) |
 | `stationMode` | Sekundenzeiger wartet auf der 12 (Bahnhofsuhr) |
 | `showSecondHand`, `smoothSecond`, `smoothMinute` | Sekundenzeiger zeigen; Sekunde und Minute gleitend statt springend |
+| `wordClock`, `wordStyle`, `wordAmPm`, `wordFont`, `wordColor`, `wordDim`, `wordFade`, `wordBg`, `wordImage` | Nur ESP32-S3-Touch-LCD-4: Wortuhr `0\|1`; Schrift `wordFont` `0–3` (FreeSans Bold, FreeSans, FreeSerif Bold, Orbitron); Intensität der dunklen Buchstaben `wordDim` `0–60` %; Überblendung beim Wechsel `wordFade` `0–3000` ms; `wordAmPm` `0\|1` AM/PM in der englischen Wortuhr; Sprechweise (nur deutsch) `0` (Viertel nach/vor) oder `1` (Viertel/Dreiviertel); Buchstabenfarbe `wordColor` und Hintergrundfarbe `wordBg` als `RRGGBB` (hex); `wordImage` `0\|1` zeigt das hochgeladene Hintergrundbild |
 | `rotation` | `0`, `90`, `180`, `270` (Grad), Index `0–3` oder `na` (Display nicht angeschlossen) |
 | `rocrail`, `wifiReconnect` | Rocrail-Zeit an/aus, WLAN-Wiederverbindung an/aus |
 | `autoBrightness` | Automatische Helligkeit; die Werte für Minimum, Maximum, Schwellen, Gamma und Zeiten werden **nicht** übernommen |
@@ -128,6 +130,7 @@ Truth values are `1` or `true` (case does not matter), anything else counts as o
 |---|---|---|---|
 | `/api/setMode` | GET | see below | Changes clock face, hand set and further settings; values not named stay |
 | `/api/setPreset` | GET | `name` | Applies a stored preset (spaces become `_`); `404` if there is no such preset |
+| `/api/wordimg` | GET | – | ESP32-S3-Touch-LCD-4: picture of the word clock, 480 × 480 RGB565 (big-endian) in panel orientation; `404` while the word clock is off |
 | `/api/createPreset` | POST | `name` (optional) | Creates a preset from the current settings while a slot is free |
 | `/api/partialUpdate` | GET | `enabled=0\|1` (optional) | Partial frames on or off; without a parameter only a query |
 | `/api/testBrightness` | POST | `value=0..255` | Shows the brightness value on the clock for a while |
@@ -147,6 +150,7 @@ Truth values are `1` or `true` (case does not matter), anything else counts as o
 | `hubSize`, `hubColor` | Hub: size in pixels, colour as `RRGGBB` (hex) |
 | `stationMode` | Second hand waits at 12 (station clock) |
 | `showSecondHand`, `smoothSecond`, `smoothMinute` | Show the second hand; second and minute gliding instead of jumping |
+| `wordClock`, `wordStyle`, `wordAmPm`, `wordFont`, `wordColor`, `wordDim`, `wordFade`, `wordBg`, `wordImage` | ESP32-S3-Touch-LCD-4 only: word clock `0\|1`; font `wordFont` `0–3` (FreeSans Bold, FreeSans, FreeSerif Bold, Orbitron); intensity of the dark letters `wordDim` `0–60` %; cross-fade on a change `wordFade` `0–3000` ms; `wordAmPm` `0\|1` AM/PM in the English word clock; phrasing (German only) `0` (Viertel nach/vor) or `1` (Viertel/Dreiviertel); letter colour `wordColor` and background colour `wordBg` as `RRGGBB` (hex); `wordImage` `0\|1` shows the uploaded background picture |
 | `rotation` | `0`, `90`, `180`, `270` (degrees), index `0–3` or `na` (display not connected) |
 | `rocrail`, `wifiReconnect` | Rocrail time on/off, WiFi reconnect on/off |
 | `autoBrightness` | Automatic brightness; the values for minimum, maximum, thresholds, gamma and times are **not** taken over |

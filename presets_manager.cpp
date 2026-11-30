@@ -215,6 +215,20 @@
     // Erstellt ein neues Preset basierend auf den aktuellen Einstellungen in den Preferences
     // Creates a new preset based on the current settings in the preferences
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+    // Set der Wortuhr mit den Wortuhr-Parametern params; der Rest wie bei den Sets der Analoguhr
+    // Set of the word clock with the word clock parameters params; the rest as with the analog clock sets
+
+    static String buildWordPresetUrl(const String& params) {
+        return "http://" + ipAddress + "/api/setMode?" + params +
+               "&timeZone=" + presetUrlEncode(preferences.getString(PK_TIMEZONE, TIMEZONE_DEFAULT)) +
+               "&rocrail=" + String(rocrailEnabled ? "true" : "false") +
+               "&wifiReconnect=" + String(wifiActive ? "true" : "false") +
+               "&autoBrightness=" + String(useAdc ? "true" : "false");
+    }
+#endif
+
     bool createPresetFromPreferences(const String& customName) {
 
         // Suche das erste leere Preset
@@ -257,6 +271,9 @@
         uint32_t hubColor = preferences.getLong(PK_CENTER_COLOR, 0xEC0016);
 
         String url = buildPresetUrl(background, handset, stationMode, showSecondHand, smoothMinute, smoothSecond, hubSize, hubColor);
+#if BOARD_WAVESHARE_S3_LCD4
+        if (wordClockEnabled) url = buildWordPresetUrl(wordClockPresetParams()); // das Set merkt sich die Wortuhr / the set remembers the word clock
+#endif
 
         // Speichere das Preset
         // Save the preset
@@ -382,6 +399,7 @@
             uint8_t hubSize;
             bool showSecond;
             parsePresetForPreview(presets[i].url, face, handSet, hubColor, hubSize, showSecond);
+            if (presets[i].url.indexOf("wordClock=true") >= 0) continue; // haengt an keiner Datei / depends on no file
 
             bool matches = (!deletedFace.isEmpty() && face == deletedFace) ||
                 (!deletedHandSet.isEmpty() && handSet == deletedHandSet);
@@ -705,6 +723,26 @@
             presets[freeSlot].url = url;
             changed = true;
         }
+#if BOARD_WAVESHARE_S3_LCD4
+
+        // Fuenftes Start-Set: Wortuhr auf schwarzem Hintergrund, sofern es keins mit diesem Namen gibt
+        // Fifth starter set: word clock on a black background, unless one with this name exists
+
+        {
+            int freeSlot = -1;
+            bool exists = false;
+            for (int i = 0; i < MAX_PRESETS && !exists; i++) {
+                exists = presets[i].name == "Wortuhr";
+                if (freeSlot < 0 && presets[i].name.isEmpty() && presets[i].url.isEmpty()) freeSlot = i;
+            }
+            if (!exists && freeSlot >= 0) {
+                presets[freeSlot].name = "Wortuhr";
+                presets[freeSlot].url = buildWordPresetUrl(wordClockStarterParams());
+                changed = true;
+            }
+        }
+#endif
+
         if (changed) savePresets();
     }
 

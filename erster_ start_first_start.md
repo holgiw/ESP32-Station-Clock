@@ -15,7 +15,7 @@ Diese Anleitung beschreibt den Ersteinrichtungs-Assistenten Schritt für Schritt
 Wird die Uhr mit `flashESP.bat` (Windows, per Doppelklick) bzw. `bash flashESP.sh` (Linux) geflasht, ist die Einrichtung meist schon erledigt:
 
 1. Zuerst sucht das Skript die Uhr am USB (bei genau einer Uhr ohne Rückfrage).
-2. Dann fragt es, welches **Display** die Uhr hat (1 = GC9A01 ohne Hintergrundbeleuchtung (BL), 2 = GC9A01 mit BL an Pin 3, 3 = GC9D01, 4 = ILI9341). Läuft auf der Uhr schon uhr4, ist ihr eingestellter Displaytyp vorgewählt (Enter behält ihn). Das ist bei einer neuen Uhr wichtig – mit falschem Displaytyp zeigt das Display nichts Lesbares an. Später lässt sich der Displaytyp jederzeit in der Weboberfläche ändern (Tab **„Uhr Einstellungen“**, Auswahl **„Display-Typ“**).
+2. Dann fragt es, welches **Display** die Uhr hat (1 = GC9A01 ohne Hintergrundbeleuchtung (BL), 2 = GC9A01 mit BL an Pin 3, 3 = GC9D01, 4 = ILI9341). Läuft auf der Uhr schon uhr4, ist ihr eingestellter Displaytyp vorgewählt (Enter behält ihn). Das ist bei einer neuen Uhr wichtig – mit falschem Displaytyp zeigt das Display nichts Lesbares an. Später lässt sich der Displaytyp jederzeit in der Weboberfläche ändern (Tab **„TFT“**, Auswahl **„Display-Typ“**).
 3. Danach sucht das Skript die WLANs in der Umgebung und listet alle **2,4-GHz-Netze** (die Uhr kann kein 5 GHz), das Netz des PCs ist markiert. Ist der PC selbst mit einem 2,4-GHz-Netz verbunden, bietet das Skript an, dessen **Namen und Passwort zu übernehmen** (Enter = ja). Sonst Nummer oder Name eingeben, dann das **Passwort zweimal** (verdeckt, es wird nirgends gespeichert).
 4. Erst dann flasht das Skript die Uhr und sendet ihr danach ohne weiteren Eingriff Displaytyp und WLAN per USB. Sie startet neu und verbindet sich direkt mit dem WLAN – weiter mit Schritt 1.3, Punkt 4.
 5. Zuletzt bekommt die Uhr die **Uhrzeit des PCs** – sie läuft damit sofort richtig, auch ohne WLAN, DCF77 und RTC. Nur die Uhrzeit setzen, ohne zu flashen: `setTime.bat` (Windows, Doppelklick) bzw. `bash setTime.sh` (Linux).
@@ -111,7 +111,7 @@ Ein „Uhren-Set" (Preset) speichert die **aktuell aktive Kombination** aus Ziff
 
 ### 4.1 Ein neues Uhren-Set anlegen
 
-1. Zuerst über die anderen Seiten und Tabs (Zifferblatt, Zeiger, Tabs „Uhr Einstellungen" und „Helligkeit") genau die Kombination einstellen, die gespeichert werden soll.
+1. Zuerst über die anderen Seiten und Tabs (Zifferblatt, Zeiger, Tabs „Uhr Einstellungen", „TFT" und „Helligkeit") genau die Kombination einstellen, die gespeichert werden soll.
 2. In der Navigation **„Uhren Sets"** öffnen.
 3. Im Abschnitt **„Erstelle neues Set"** auf den Button **„Erzeuge ein Set aus den aktuellen Einstellungen"** klicken.
 4. Das neue Set erscheint in der Liste (alphabetisch einsortiert) unter einem automatisch vergebenen Namen.
@@ -147,7 +147,7 @@ Im Abschnitt **„Presets sichern / wiederherstellen"**:
 | WLAN erstmalig einrichten | Beim Flashen: `flashESP` fragt Displaytyp und WLAN ab → sonst WPS abwarten → sonst AP `clock123`, Passwort `clocksetup` → `http://192.168.4.1` |
 | Weiteres WLAN ergänzen | Web-UI → Tab „WLAN" → „Netzwerk per WPS hinzufügen" |
 | Nur WLAN zurücksetzen (Sets bleiben) | Web-UI → „Werkseinstellungen" → „Gespeicherte Netzwerke zurücksetzen" |
-| Displaytyp ändern | Web-UI → Tab „Uhr Einstellungen" → „Display-Typ" |
+| Displaytyp ändern | Web-UI → Tab „TFT" → „Display-Typ" |
 | Zifferblatt hochladen | Nav → „Zifferblatt" → `face_*.bmp`, 240×240, RGB565 |
 | Zeigersatz hochladen | Nav → „Zifferblatt" (Upload-Formular) oder „Zeiger" → Zeiger-Designer → `hand_set<N>_hour/minute/second.bmp`, 25×151 (alt: 21×131), RGB565 |
 | Uhren-Set anlegen | Nav → „Uhren Sets" → „Erzeuge ein Set aus den aktuellen Einstellungen" |
@@ -172,7 +172,7 @@ This guide walks through the first-time setup wizard step by step: setup via USB
 If the clock is flashed with `flashESP.bat` (Windows, by double-click) or `bash flashESP.sh` (Linux), the setup is usually already done:
 
 1. First the script finds the clock on USB (without asking if there is exactly one clock).
-2. Then it asks which **display** the clock has (1 = GC9A01 without backlight (BL), 2 = GC9A01 with BL on pin 3, 3 = GC9D01, 4 = ILI9341). If the clock already runs uhr4, its configured display type is preselected (Enter keeps it). This matters for a new clock - with the wrong display type the display shows nothing readable. The display type can be changed later at any time in the web interface (**"Clock Setup"** tab, **"Display type"** selection).
+2. Then it asks which **display** the clock has (1 = GC9A01 without backlight (BL), 2 = GC9A01 with BL on pin 3, 3 = GC9D01, 4 = ILI9341). If the clock already runs uhr4, its configured display type is preselected (Enter keeps it). This matters for a new clock - with the wrong display type the display shows nothing readable. The display type can be changed later at any time in the web interface (**"TFT"** tab, **"Display type"** selection).
 3. Then the script scans for nearby WiFi networks and lists all **2.4 GHz networks** (the clock cannot use 5 GHz), marking the PC's network. If the PC itself is connected to a 2.4 GHz network, the script offers to **take over its name and password** (Enter = yes). Otherwise enter number or name, then the **password twice** (hidden, stored nowhere).
 4. Only then does the script flash the clock and afterwards, without further intervention, send it display type and WiFi via USB. It restarts and connects to the WiFi directly - continue with step 1.3, item 4.
 5. Finally the clock gets the **PC's time** - so it runs correctly right away, even without WiFi, DCF77 and RTC. To only set the time without flashing: `setTime.bat` (Windows, double-click) or `bash setTime.sh` (Linux).
@@ -268,7 +268,7 @@ A preset stores the **currently active combination** of clock face, hand set, hu
 
 ### 4.1 Creating a new preset
 
-1. First, set up exactly the combination you want to save using the other pages and tabs (Clock Face, Hand Set, "Clock Setup" and "Brightness" tabs).
+1. First, set up exactly the combination you want to save using the other pages and tabs (Clock Face, Hand Set, "Clock Setup", "TFT" and "Brightness" tabs).
 2. Open **"Presets"** in the navigation.
 3. In the **"Create New Preset"** section, click the **"Create Preset from Current Settings"** button.
 4. The new preset appears in the list (sorted alphabetically) under an automatically assigned name.
@@ -299,7 +299,7 @@ Each preset in the list has its own links/buttons for renaming and deleting (wit
 | Set up WiFi for the first time | When flashing: `flashESP` asks for display type and WiFi → otherwise wait for WPS → otherwise AP `clock123`, password `clocksetup` → `http://192.168.4.1` |
 | Add another WiFi network | Web UI → "WLAN" tab → "Add Network via WPS" |
 | Reset WiFi only (presets kept) | Web UI → "Factory Reset" → "Reset Saved Networks" |
-| Change the display type | Web UI → "Clock Setup" tab → "Display type" |
+| Change the display type | Web UI → "TFT" tab → "Display type" |
 | Upload a clock face | Nav → "Clock Face" → `face_*.bmp`, 240×240, RGB565 |
 | Upload a hand set | Nav → "Clock Face" (upload form) or "Hand Set" → hand designer → `hand_set<N>_hour/minute/second.bmp`, 25×151 (old: 21×131), RGB565 |
 | Create a preset | Nav → "Presets" → "Create Preset from Current Settings" |

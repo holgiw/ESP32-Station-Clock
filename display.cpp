@@ -3237,6 +3237,10 @@
             forceRender = true;
         }
 
+#if BOARD_WAVESHARE_S3_LCD4
+        if (wordClockEnabled) return renderWordClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
+#endif
+
         if (firstRunRef) {
 
             // Sekundenzeiger dorthin setzen, wo er in der laufenden Minute
@@ -7237,11 +7241,11 @@
         if (rowBuf) { bmp.close(); free(rowBuf); }
         if (rleSrcBuf) free(rleSrcBuf);
 
-        // Zielformat: face_*.bmp UND hand_set*.bmp werden RLE-komprimiert (spart Flash-Platz, bei Zeigern
-        // wegen grosser einfarbiger Flaechen noch mehr) - alles andere bleibt Standard-BMP.
+        // Zielformat: alle hochladbaren Bilder (Zifferblaetter, Zeiger, Streifen, Wortuhr-Hintergrund) werden
+        // RLE-komprimiert (spart Flash-Platz) - alles andere bleibt Standard-BMP.
 
-        // Target format: face_*.bmp AND hand_set*.bmp are RLE-compressed (saves flash space, even more so for
-        // hands due to large solid-color areas) - everything else stays standard BMP.
+        // Target format: all uploadable pictures (clock faces, hands, strips, word clock background) are
+        // RLE-compressed (saves flash space) - everything else stays standard BMP.
 
         String targetPathStr = String(targetPath);
         if (!targetPathStr.startsWith("/")) targetPathStr = "/" + targetPathStr;
@@ -7250,6 +7254,9 @@
         bool isStripTarget = targetPathStr.startsWith("/strip_"); // Streifen-Grafik zum Zifferblatt (ILI9341)
                                                                    // strip graphic of a clock face (ILI9341)
         bool storeAsRle = isFaceTarget || isHandTarget || isStripTarget;
+#if BOARD_WAVESHARE_S3_LCD4
+        if (targetPathStr == WORD_BG_PATH) storeAsRle = true;
+#endif
 
         // Bildpuffer ist quadratisch, runde Displays (GC9A01/GC9D01) zeigen
         // aber nur einen Kreis - alles ausserhalb wird weiss. ILI9341

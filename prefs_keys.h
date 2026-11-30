@@ -41,6 +41,22 @@
     constexpr const char* PK_TOUCH_ENABLED     = "touchOn"; // Touch-Bedienung (nur ESP32-S3-Touch-LCD-4) ein/aus (Default true)
                                                             // touch control (ESP32-S3-Touch-LCD-4 only) on/off (default true)
 
+    // Wortuhr (nur ESP32-S3-Touch-LCD-4): an/aus, Sprechweise, Schrift, Farben 0xRRGGBB, Bild, dunkle
+    // Buchstaben in %, Ueberblendung in ms
+
+    // Word clock (ESP32-S3-Touch-LCD-4 only): on/off, phrasing, font, colours 0xRRGGBB, picture, dark
+    // letters in %, cross-fade in ms
+
+    constexpr const char* PK_WORD_CLOCK        = "wordClock";
+    constexpr const char* PK_WORD_STYLE        = "wordStyle";
+    constexpr const char* PK_WORD_COLOR        = "wordColor";
+    constexpr const char* PK_WORD_BG           = "wordBg";
+    constexpr const char* PK_WORD_IMAGE        = "wordImage";
+    constexpr const char* PK_WORD_AMPM         = "wordAmPm"; // AM/PM der englischen Wortuhr / AM/PM of the English word clock
+    constexpr const char* PK_WORD_DIM          = "wordDim";
+    constexpr const char* PK_WORD_FONT         = "wordFont";
+    constexpr const char* PK_WORD_FADE         = "wordFade";
+
     // Zifferblatt / Darstellung
     // Clock Face / Display
 

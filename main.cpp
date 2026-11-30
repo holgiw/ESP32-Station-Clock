@@ -588,6 +588,9 @@ void setup() {
         dcfSyncLedEnabled = preferences.getBool(PK_DCF_SYNC_LED, true);
         boardLedEnabled = preferences.getBool(PK_BOARD_LED, true);
         touchEnabled = preferences.getBool(PK_TOUCH_ENABLED, true);
+#if BOARD_WAVESHARE_S3_LCD4
+        loadWordClockSettings();
+#endif
         if (!boardLedEnabled) setLedOff();
 
         DEBUG_PRINTLN("[SETUP] Initializing..");

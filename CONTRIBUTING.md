@@ -25,7 +25,7 @@ Pull Requests deshalb fokussiert und möglichst klein, dann lassen sie sich viel
   `build_uhr4/` – `flashESP.bat`/`flashESP.sh` flashen genau diese Dateien.
 - Displays: GC9A01 (240x240, ohne oder mit Hintergrundbeleuchtung an Pin 3), GC9D01 (160x160) oder ILI9341 (240x320,
   Uhr 240 oben, darunter der Streifen mit Uhrzeit/Datum; feste Hintergrundbeleuchtung) – eine Firmware für alle, der
-  Typ ist eine Einstellung in der Weboberfläche (Tab „Uhr Einstellungen“, wirkt nach einem Neustart). Die Maße je Typ
+  Typ ist eine Einstellung in der Weboberfläche (Tab „TFT“, wirkt nach einem Neustart). Die Maße je Typ
   stehen in `DISPLAY_GEOMETRY` (`config.h`); `CLOCK_WIDTH`, `HAND_WIDTH` usw. lesen den aktiven Typ zur Laufzeit,
   deshalb nie in Array-Größen, `static_assert` oder `#if` verwenden. `TFT_WIDTH`/`TFT_HEIGHT` sind die Panelgröße, die
   nur beim ILI9341 größer als die Uhr ist (`drawInfoStrips()` in `display.cpp`).
@@ -186,7 +186,7 @@ that makes them much easier to review and merge.
   flash exactly those files.
 - Displays: GC9A01 (240x240, without or with backlight on pin 3), GC9D01
   (160x160) or ILI9341 (240x320, 240 clock on top, time/date strip below; fixed backlight) -
-  one firmware for all, the type is a setting in the web UI ("Clock Setup" tab, takes effect after a restart).
+  one firmware for all, the type is a setting in the web UI ("TFT" tab, takes effect after a restart).
   Dimensions per type live in `DISPLAY_GEOMETRY` (`config.h`); `CLOCK_WIDTH`,
   `HAND_WIDTH` etc. read the active type at runtime, so never use them in array
   sizes, `static_assert` or `#if`. `TFT_WIDTH`/`TFT_HEIGHT` are the panel size, which is only larger

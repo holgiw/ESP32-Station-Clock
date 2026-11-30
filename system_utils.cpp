@@ -631,6 +631,46 @@
         return true;
     }
 
+    // Waehrend eine Miniatur laedt (bis 0,7 s) fragt eine eigene Task den Touch ab, sonst gingen Wischer verloren oder
+    // galten als Antippen. Der Hauptlauf nutzt Wire in dieser Zeit nicht und wertet die Werte nach dem Anhalten aus.
+
+    // While a thumbnail loads (up to 0.7 s) a task of its own polls the touch, otherwise swipes were lost or counted as
+    // a tap. The main loop does not use Wire during that time and evaluates the values after stopping the task.
+
+    struct TouchSample { int st, x, y; unsigned long at; };
+    constexpr int TOUCH_SAMPLES = 96;
+    static TouchSample touchSamples[TOUCH_SAMPLES];
+    static volatile int touchSampleCount = 0;
+    static volatile bool touchSamplerRun = false, touchSamplerDone = true;
+
+    static void touchSamplerTask(void*) {
+        while (touchSamplerRun) {
+            int x = 0, y = 0;
+            const int st = lcd4TouchRead(x, y);
+            if (st != 0) {
+                // Voller Puffer: der letzte Platz behaelt den neuesten Wert (Loslassen) / full buffer: the last slot keeps the newest value (release)
+                const int n = touchSampleCount < TOUCH_SAMPLES ? touchSampleCount : TOUCH_SAMPLES - 1;
+                touchSamples[n] = { st, x, y, millis() };
+                touchSampleCount = n + 1;
+            }
+            vTaskDelay(pdMS_TO_TICKS(15));
+        }
+        touchSamplerDone = true;
+        vTaskDelete(nullptr);
+    }
+
+    static void touchSamplerStart() {
+        touchSampleCount = 0;
+        touchSamplerRun = true;
+        touchSamplerDone = false;
+        if (xTaskCreatePinnedToCore(touchSamplerTask, "touchPoll", 4096, nullptr, 1, nullptr, 0) != pdPASS) touchSamplerDone = true;
+    }
+
+    static void touchSamplerStop() {
+        touchSamplerRun = false;
+        while (!touchSamplerDone) delay(1);
+    }
+
     void faceMenu() {
         const int count = min(presetPickCount(), FM_MAX);
         if (count == 0) {
@@ -662,7 +702,8 @@
             bool sec = true;
             presetPickInfo(i, names[i], faces[i], handSets[i], a, hubColors[i], hubSizes[i], sec);
             showSecs[i] = sec;
-            infos[i] = faceMenuInfo(faces[i]);
+            String wordQuery;
+            if (!presetPickWord(i, wordQuery)) infos[i] = faceMenuInfo(faces[i]); // Wortuhr ohne Uhrzeit-Einblendung / word clock without a time overlay
             active[i] = a;
             if (a) page = i / 9;
         }
@@ -682,40 +723,25 @@
         bool touching = false, choose = false;
         int sx0 = 0, sy0 = 0, lx = 0, ly = 0, picked = -1;
         unsigned long idle = millis(), last = 0, openedAt = millis();
-        while (!choose && millis() - idle < 30000) {
-            if (backgroundWorkAllowed()) webserver.handleClient();
 
-            // Eine fehlende Miniatur der Seite laden und gleich zeichnen / load one missing thumbnail of the page and draw it right away
+        // Ein Touch-Wert (st wie lcd4TouchRead()) zum Zeitpunkt at: Bild mitziehen, bei Loslassen blaettern oder waehlen
+        // One touch value (st as lcd4TouchRead()) at time at: drag the picture, on release turn the page or select
 
-            for (int k = 0; k < 9 && page * 9 + k < count; k++) {
-                const int i = page * 9 + k;
-                if (state[i] != 0) continue;
-                uint16_t* t = thumbs + (size_t)i * FM_T * FM_T;
-                if (faceMenuMakeThumb(faces[i], handSets[i], showSecs[i], hubColors[i], hubSizes[i], t, tmp, hand)) {
-                    state[i] = 1;
-                    DRAW_ON_BOTH_DISPLAYS(faceMenuDrawCell(tft, k, t, active[i], names[i], infos[i]););
-                }
-                else {
-                    state[i] = 2;
-                }
-                break;
-            }
-
-            int x = 0, y = 0;
-            const int st = lcd4TouchRead(x, y);
+        auto handleTouch = [&](int st, int x, int y, unsigned long at) {
+            if (choose) return;
             if (st == 1) {
-                idle = millis();
-                last = millis();
+                idle = at;
+                last = at;
                 touchToScreen(x, y, lx, ly);
                 if (!touching) { touching = true; sx0 = lx; sy0 = ly; }
                 const int mx = lx - sx0, my = ly - sy0;
                 if (pages > 1 && abs(mx) > 30 && abs(mx) > 2 * abs(my)) setSlide(mx > 0 ? mx - 30 : mx + 30);
                 else if (slideCur != 0) setSlide(0);
             }
-            else if (touching && (st == 2 || millis() - last >= 200)) {
+            else if (touching && (st == 2 || at - last >= 200)) {
                 touching = false;
                 const int dx = lx - sx0, dy = ly - sy0;
-                if (millis() - openedAt < 400) {
+                if (at - openedAt < 400) {
                     // gleich nach dem Oeffnen ignorieren / ignore right after opening
                 }
                 else if (abs(dx) >= 100 && abs(dx) > 2 * abs(dy)) {
@@ -739,6 +765,44 @@
                     choose = true;
                 }
             }
+        };
+
+        while (!choose && millis() - idle < 30000) {
+            if (backgroundWorkAllowed()) webserver.handleClient();
+
+            // Eine fehlende Miniatur der Seite laden und gleich zeichnen / load one missing thumbnail of the page and draw it right away
+
+            for (int k = 0; k < 9 && page * 9 + k < count; k++) {
+                const int i = page * 9 + k;
+                if (state[i] != 0) continue;
+                uint16_t* t = thumbs + (size_t)i * FM_T * FM_T;
+                String wordQuery;
+                bool made;
+                touchSamplerStart();
+#if BOARD_WAVESHARE_S3_LCD4
+                if (presetPickWord(i, wordQuery)) made = wordClockThumb(wordQuery, FM_T, t);
+                else
+#endif
+                made = faceMenuMakeThumb(faces[i], handSets[i], showSecs[i], hubColors[i], hubSizes[i], t, tmp, hand);
+                touchSamplerStop();
+                if (made) {
+                    state[i] = 1;
+                    DRAW_ON_BOTH_DISPLAYS(faceMenuDrawCell(tft, k, t, active[i], names[i], infos[i]););
+                }
+                else {
+                    state[i] = 2;
+                }
+
+                // Erst nach dem Zeichnen auswerten: die Werte koennen die Seite wechseln
+                // Evaluate only after drawing: the values can turn the page
+
+                for (int n = 0; n < touchSampleCount; n++) handleTouch(touchSamples[n].st, touchSamples[n].x, touchSamples[n].y, touchSamples[n].at);
+                break;
+            }
+
+            int x = 0, y = 0;
+            const int st = lcd4TouchRead(x, y);
+            handleTouch(st, x, y, millis());
             if (!touching && slideCur != 0) slideAnimate(slideCur, 0, 150); // nicht ausgeloester Wisch: zurueck / swipe without effect: back
             delay(5);
         }

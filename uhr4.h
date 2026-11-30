@@ -10,6 +10,7 @@
 #include "open_wifi_time.h"
 #include "rocrail_client.h"
 #include "display.h"
+#include "wordclock.h"
 #include "presets_manager.h"
 #include "backup.h"
 #include "imu_rotation.h"

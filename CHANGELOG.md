@@ -2,6 +2,19 @@
 
 *English version below.*
 
+## 2026-11-30
+
+### Hinzugefügt
+- ESP32-S3-Touch-LCD-4 (480 × 480): Wortuhr als Alternative zum Zifferblatt (eigener Tab „Wortuhr“ bzw. `/api/setMode?wordClock=1`), Worte in 5-Minuten-Schritten, deutsch oder englisch nach der Sprache der Weboberfläche, mit Minutenpunkten in den Ecken, im Englischen AM bzw. PM am Ende der letzten Zeile zuschaltbar (ab Werk aus), im Deutschen zwei Sprechweisen, wählbare Buchstaben- und Hintergrundfarbe, einstellbare Intensität der dunklen Buchstaben, vier Schriften, Auf- und Abblenden beim Wechsel, optional ein eigenes Hintergrundbild (RLE-komprimiert gespeichert, auch in der Sicherung). Die Wortuhr ist auch als Uhren Set wählbar (fünftes Start-Set „Wortuhr“ auf schwarzem Hintergrund), Wechsel im laufenden Betrieb.
+
+### Geändert
+- Weboberfläche: Auf dem ESP32-S3-Touch-LCD-4 heißt der Tab „Uhr Einstellungen“ jetzt „Analoguhr“. „WLAN neu verbinden“ und „Uhrzeit aus offenen WLANs holen“ stehen im Tab „WLAN Einstellungen“; Displaytyp, Rotation und Touch-Bedienung im neuen Tab „TFT“.
+- ESP32-S3-Touch-LCD-4: Die Seite „Vorschau“ zeigt bei eingeschalteter Wortuhr die Wortuhr.
+
+### Behoben
+- ESP32-S3-Touch-LCD-4: In der Set-Auswahl am Display gingen Wischer verloren oder galten als Antippen, solange noch Miniaturen geladen wurden.
+- `/api/setPreset` (die kopierbaren Links der Uhren Sets) leitete nach einem Neustart auf eine Adresse ohne IP weiter und funktionierte dann nicht.
+
 ## 2026-11-29
 
 ### Geändert
@@ -585,6 +598,19 @@
 ---
 
 # English Version
+
+## 2026-11-30
+
+### Added
+- ESP32-S3-Touch-LCD-4 (480 × 480): word clock as an alternative to the clock face (own "Word clock" tab or `/api/setMode?wordClock=1`), words in 5-minute steps, German or English following the language of the web interface, with minute dots in the corners, AM or PM at the end of the last row in English as an option (off by default), two German phrasings, selectable letter and background colour, adjustable intensity of the dark letters, four fonts, cross-fade on a change, optionally an own background picture (stored RLE-compressed, also in the backup). The word clock is also available as a clock set (fifth starter set "Wortuhr" on a black background), switching on the fly.
+
+### Changed
+- Web interface: on the ESP32-S3-Touch-LCD-4 the "Clock Setup" tab is now called "Analog clock". "Reconnect WiFi" and "Get the time from open WiFis" are in the "WiFi Settings" tab; display type, rotation and touch control in the new "TFT" tab.
+- ESP32-S3-Touch-LCD-4: with the word clock on, the "Preview" page shows the word clock.
+
+### Fixed
+- ESP32-S3-Touch-LCD-4: in the set picker on the display, swipes got lost or counted as a tap while thumbnails were still loading.
+- `/api/setPreset` (the copyable links of the clock sets) redirected to an address without an IP after a restart and did not work then.
 
 ## 2026-11-29
 

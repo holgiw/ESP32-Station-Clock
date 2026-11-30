@@ -238,6 +238,7 @@
     void updateHandWidths(int newHourWidth, int newMinuteWidth, int newSecondWidth) ;
     void parseBackgroundFilename(const String& filename, int& hourWidth, int& minuteWidth, int& secondWidth) ;
 
+    void drawCornerHints(LGFX_Sprite& s); // Touch-Hinweise in den Ecken / touch hints in the corners
     float handPivotX(int spriteWidth);
     bool timeTrusted();
 

@@ -415,6 +415,9 @@
         if (name.startsWith("font_")) {
             return name.endsWith(".ttf") || name.endsWith(".otf") || name.endsWith(".woff") || name.endsWith(".woff2");
         }
+#if BOARD_WAVESHARE_S3_LCD4
+        if (name == "wordbg.bmp") return true; // Hintergrundbild der Wortuhr / word clock background picture
+#endif
         if (name.startsWith("stripfont_")) return name.endsWith(".vlw");
         if (name.startsWith("stripcfg_") || name.startsWith("facecfg_")) return name.endsWith(".txt");
         if (!name.endsWith(".bmp")) return false;
