@@ -157,7 +157,8 @@
     namespace {
 
         WiFiClient cmdClient;
-        uint8_t cmdBuf[256];
+        uint8_t cmdBuf[BOARD_WAVESHARE_S3_LCD4 ? 4096 : 256]; // Ordnerlisten des Synology-Skripts / folder lists of the Synology script
+        String cmdSubscribed;     // abonnierter Stand, bei Aenderung neu verbinden / subscribed state, reconnect on a change
         uint8_t cmdHead = 0;      // Typ-Byte des laufenden Pakets, 0 = keins / type byte of the current packet, 0 = none
         bool cmdLenDone = false;
         uint32_t cmdLen = 0, cmdGot = 0, cmdShift = 0;
@@ -166,6 +167,22 @@
         constexpr int CMD_STEP = 25;      // Schritt fuer heller/dunkler (0-255) / step for brighter/dimmer (0-255)
         constexpr int CMD_MIN_DIM = 5;    // dunkler endet hier, aus nur ueber tft / dimming ends here, off via tft only
         int16_t overrideBeforeOff = -1;   // Helligkeit vor "tft off" / brightness before "tft off"
+
+        bool frameWantsMqtt() {
+#if BOARD_WAVESHARE_S3_LCD4
+            return pictureFrameWantsMqtt();
+#else
+            return false;
+#endif
+        }
+
+        String wantedSubscription() {
+            String s = mqttCommands ? "c" : "";
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameWantsMqtt()) s += "f" + pf.base;
+#endif
+            return s;
+        }
 
         bool parseHour(const String& text, int& value) {
             if (text.length() < 1 || text.length() > 2) return false;
@@ -222,6 +239,15 @@
                 preferences.putUChar(PK_BRIGHT_END_HOUR, brightEndHour);
                 return "OK";
             }
+#if BOARD_WAVESHARE_S3_LCD4
+            if (name == "frame") {
+                if (lower == "on" || lower == "1" || lower == "true") pictureFrameSwitch(true);
+                else if (lower == "off" || lower == "0" || lower == "false") pictureFrameSwitch(false);
+                else if (lower == "next") pictureFrameNext();
+                else return "frame: ON, OFF or NEXT";
+                return "OK";
+            }
+#endif
             if (name == "set") return applyPresetByName(value) ? String("OK") : String("set not found: ") + value;
             return "unknown command: " + name;
         }
@@ -239,8 +265,11 @@
             String topic, value;
             for (size_t i = 0; i < topicLen; i++) topic += (char)body[2 + i];
             for (size_t i = pos; i < len; i++) value += (char)body[i];
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameMqttMessage(topic, value)) return;
+#endif
             const String base = mqttPrefix + "/" + hostname + "/cmd/";
-            if (!topic.startsWith(base)) return;
+            if (!mqttCommands || !topic.startsWith(base)) return;
             const String name = topic.substring(base.length());
             const String result = runCommand(name, value);
             mqttCmdResult = result;
@@ -270,11 +299,19 @@
             uint8_t ack[4] = { 0 };
             if (!mqttSendPacket(cmdClient, 0x10, connect) || cmdClient.readBytes(ack, 4) != 4 || ack[0] != 0x20 || ack[3] != 0) return false;
 
-            MqttPacket subscribe;
-            subscribe.put(0); subscribe.put(1); // Paketnummer / packet id
-            subscribe.putString(mqttPrefix + "/" + hostname + "/cmd/#");
-            subscribe.put(0);                   // QoS 0
-            return mqttSendPacket(cmdClient, 0x82, subscribe);
+            auto subscribeTo = [](const String& topic) {
+                MqttPacket subscribe;
+                subscribe.put(0); subscribe.put(1); // Paketnummer / packet id
+                subscribe.putString(topic);
+                subscribe.put(0);                   // QoS 0
+                return mqttSendPacket(cmdClient, 0x82, subscribe);
+            };
+            cmdSubscribed = wantedSubscription();
+            if (mqttCommands && !subscribeTo(mqttPrefix + "/" + hostname + "/cmd/#")) return false;
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameWantsMqtt() && (!subscribeTo(pf.base + "/cmd") || !subscribeTo(pf.base + "/synology/browse/reply"))) return false;
+#endif
+            return true;
         }
 
         // Vorhandene Bytes lesen, Pakete zusammensetzen; zu lange Pakete werden verworfen
@@ -312,13 +349,14 @@
         }
 
         void mqttCommandTick() {
-            const bool wanted = mqttEnabled && mqttCommands && mqttHost.length() && !otaInProgress &&
+            const bool wanted = mqttEnabled && (mqttCommands || frameWantsMqtt()) && mqttHost.length() && !otaInProgress &&
                                 WiFi.status() == WL_CONNECTED && WiFi.getMode() != WIFI_AP;
             if (!wanted) {
                 if (cmdClient.connected()) mqttCommandStop();
                 return;
             }
             const unsigned long now = millis();
+            if (cmdClient.connected() && cmdSubscribed != wantedSubscription()) mqttCommandStop();
             if (!cmdClient.connected()) {
                 if ((long)(now - cmdNextTry) < 0 || !backgroundWorkAllowed()) return;
                 cmdClient.stop();
@@ -327,6 +365,9 @@
                     cmdFails = 0;
                     cmdLastRx = cmdLastPing = millis();
                     DEBUG_PRINTLN("[MQTT] Waiting for commands");
+#if BOARD_WAVESHARE_S3_LCD4
+                    if (pictureFrameWantsMqtt()) pictureFrameMqttConnected();
+#endif
                 }
                 else {
                     cmdClient.stop();
@@ -344,6 +385,27 @@
             }
             if (millis() - cmdLastRx >= 90 * WAIT_1s) mqttCommandStop(); // keine Antwort mehr / no more answers
         }
+    }
+
+    // QoS 0 ohne Paketpuffer, damit auch lange Auswahllisten durchgehen
+    // QoS 0 without a packet buffer so that long selection lists pass as well
+
+    void mqttCmdPublish(const String& topic, const String& payload, bool retain) {
+        if (!cmdClient.connected()) return;
+        size_t rest = 2 + topic.length() + payload.length();
+        uint8_t header[7];
+        size_t h = 0;
+        header[h++] = retain ? 0x31 : 0x30;
+        do {
+            uint8_t b = rest % 128;
+            rest /= 128;
+            header[h++] = rest ? (b | 0x80) : b;
+        } while (rest && h < 5);
+        header[h++] = (uint8_t)(topic.length() >> 8);
+        header[h++] = (uint8_t)(topic.length() & 0xFF);
+        cmdClient.write(header, h);
+        cmdClient.write((const uint8_t*)topic.c_str(), topic.length());
+        cmdClient.write((const uint8_t*)payload.c_str(), payload.length());
     }
 
     static void mqttCommandStop() {
@@ -471,6 +533,9 @@
             html += command("brightness", "<code>0</code>, <code>128</code>, <code>255</code>", "Fixed brightness");
             html += command("brightness", "<code>auto</code>", "Back to the normal control");
             html += command("window", "<code>7-21</code>, <code>22-6</code>", "Full brightness from-until (hours), is stored");
+#if BOARD_WAVESHARE_S3_LCD4
+            html += command("frame", "<code>ON</code>, <code>OFF</code>, <code>NEXT</code>", "Picture frame on, off or next picture");
+#endif
             html += command("set", setNames.length() ? setNames : String("<code>Standard</code>"), "Apply the clock set with this name");
             html += "</table>";
             html += "<p><small>" + translate("Example") + ": <code>mosquitto_pub -h " + escapeHtmlText(mqttHost.length() ? mqttHost : String("192.168.0.70")) +

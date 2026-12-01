@@ -129,7 +129,7 @@ Jedes Set in der Liste hat eigene Links/Buttons zum Umbenennen und Löschen (mit
 
 Die Uhren-Sets werden über die Seite **„Sicherung"** mit gesichert und wiederhergestellt.
 
-**Start-Sets:** Eine neue Uhr bringt zu ihren selbst erzeugten Zifferblättern und Zeigersätzen die Uhren-Sets „Standard“, „1-12“, „I-XII“ und „Sekundenfeld“ mit, auf beiden ESP32-S3-Boards außerdem „Flipuhr“, auf dem ESP32-S3-Touch-LCD-4 auch „Wortuhr“.
+**Start-Sets:** Eine neue Uhr bringt zu ihren selbst erzeugten Zifferblättern und Zeigersätzen die Uhren-Sets „Standard“, „1-12“, „I-XII“ und „Sekundenfeld“ mit, auf beiden ESP32-S3-Boards außerdem „Flipuhr“, auf dem ESP32-S3-Touch-LCD-4 auch „Wortuhr“, „Bilderrahmen“ (SD-Karte) und „Bilderrahmen_Synology“.
 
 **Komplettsicherung der ganzen Uhr:** Die Seite **„Sicherung"** (in der Navigation) sichert alle Einstellungen, Uhren-Sets, Zifferblätter und Zeigersätze in **einer** Datei. Diese lässt sich auf derselben oder einer anderen Uhr mit gleichem Displaytyp wiederherstellen. WLAN-Zugangsdaten werden nur auf Wunsch mitgesichert (verschlüsselt, aber mit einem in jeder Firmware gleichen Schlüssel – also nicht sicher).
 

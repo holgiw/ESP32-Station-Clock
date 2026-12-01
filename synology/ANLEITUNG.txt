@@ -1,0 +1,150 @@
+Synology fuer den Bilderrahmen-Modus der Uhr (ESP32-S3-Touch-LCD-4) einrichten
+==============================================================================
+
+Die Synology waehlt Fotos aus, verkleinert sie auf 480 x 480 und schickt sie an die Uhr. Dafuer laeuft dort
+dauerhaft das Skript zufallsbild.sh. Gesteuert wird alles per MQTT.
+
+Inhalt des Zip
+    ANLEITUNG.txt     diese Anleitung
+    zufallsbild.sh    das Skript
+    mqtt_cli.pl       kleiner MQTT-Client (nur noetig, wenn mosquitto_pub/mosquitto_sub fehlen)
+
+Beispielwerte (unbedingt an die eigenen anpassen)
+    Adresse der Uhr    192.168.1.50
+    MQTT-Broker        192.168.1.10, Port 1883
+    Fotoordner         /volume1/photo
+    Skriptordner       /volume1/scripts
+    MQTT-Basis-Topic   bilderrahmen
+
+
+1. Voraussetzungen
+------------------
+
+* Ein MQTT-Broker OHNE Anmeldung (Benutzer/Passwort unterstuetzt das Skript nicht).
+* Auf der Synology eines dieser Werkzeuge zum Umrechnen: ImageMagick, ffmpeg oder Python 3 mit Pillow.
+* curl und perl (auf DSM normalerweise vorhanden).
+* Optional exiftool fuer genaueres Aufnahmedatum und GPS-Ort.
+* Der Uhr im Router eine feste IP-Adresse geben, damit das Skript sie immer findet.
+
+
+2. Dateien auf die Synology kopieren
+------------------------------------
+
+1. DSM > Systemsteuerung > Freigegebener Ordner: den Ordner "scripts" anlegen (ergibt /volume1/scripts).
+2. Mit File Station zufallsbild.sh und mqtt_cli.pl in diesen Ordner legen.
+3. Die Dateien nicht mit dem Windows-Editor speichern: Sie brauchen Unix-Zeilenenden. Die Dateien aus diesem Zip
+   haben sie bereits.
+
+
+3. Per SSH pruefen
+------------------
+
+DSM > Systemsteuerung > Terminal & SNMP > "SSH-Dienst aktivieren". Dann am PC:
+
+    ssh <benutzer>@<synology>
+    sudo -i
+
+Werkzeuge pruefen (mindestens einer der drei Umrechner muss etwas ausgeben):
+
+    which convert magick ffmpeg
+    python3 -c "import PIL" && echo Pillow vorhanden
+    which curl perl exiftool mosquitto_pub
+
+Ein einzelnes Bild zum Test schicken (Uhr vorher auf Quelle "Synology" stellen, siehe 4.):
+
+    cd /volume1/scripts
+    ONCE=1 sh zufallsbild.sh /volume1/photo 192.168.1.50
+
+Erwartet: "Gesendet / sent: ..." und das Bild erscheint auf der Uhr.
+
+
+4. Einstellungen auf der Uhr
+----------------------------
+
+Seite "MQTT":
+    MQTT aktivieren, Broker-Adresse 192.168.1.10, Port 1883, Benutzer leer.
+Tab "Bilderrahmen":
+    Quelle "Synology", MQTT-Basis "bilderrahmen", Sekunden je Bild nach Wunsch, speichern.
+
+Gibt es noch den alten Bilderrahmen mit demselben Basis-Topic "bilderrahmen": ausschalten. Sonst reagieren
+beide auf dieselben Meldungen.
+
+
+5. Dauerbetrieb im Aufgabenplaner
+---------------------------------
+
+DSM > Systemsteuerung > Aufgabenplaner > Erstellen > Ausgeloeste Aufgabe > Benutzerdefiniertes Skript
+
+    Aufgabe     Bilderrahmen
+    Benutzer    root
+    Ereignis    Hochfahren
+    Befehl      MQTT_HOST=192.168.1.10 MQTT_BASE=bilderrahmen sh /volume1/scripts/zufallsbild.sh /volume1/photo 192.168.1.50 >> /volume1/scripts/zufallsbild.log 2>&1 &
+
+Danach die Aufgabe einmal markieren und "Ausfuehren" waehlen.
+
+Lief vorher schon eine Aufgabe fuer den alten Rahmen: darin nur die Adresse am Ende des Befehls auf die der Uhr
+aendern, die laufende Schleife beenden und die Aufgabe neu ausfuehren:
+
+    pkill -f zufallsbild.sh
+
+
+6. Bedienung
+------------
+
+* Haken "Bilderrahmen" auf der Uhr setzen: Die Uhr sendet "start", das Skript beginnt zu liefern.
+* Haken entfernen: Die Uhr sendet "stop".
+* Solange der Rahmen laeuft, sendet die Uhr alle 30 s das Lebenszeichen "ON" auf bilderrahmen/state.
+* Bleibt das Lebenszeichen 5 Minuten aus, geht das Skript in den Pruefmodus und beendet die Arbeit, wenn
+  bilderrahmen/synology/run nicht "ON" ist. Dabei schaltet es den Rahmen mit "OFF" aus.
+* Tippen auf den Bildschirm: naechstes Bild.
+* Ordnerauswahl und Reihenfolge: im Tab "Bilderrahmen" (die Ordnerliste kommt vom laufenden Skript).
+
+Von Hand per MQTT:
+
+    bilderrahmen/synology/cmd    start | stop
+    bilderrahmen/synology/run    ON (retained): auch ohne Lebenszeichen weiterarbeiten
+    bilderrahmen/synology/status idle | working | check (vom Skript)
+
+
+7. Einstellungen des Skripts (vor den Befehl schreiben)
+-------------------------------------------------------
+
+    MQTT_HOST=192.168.1.10   Broker
+    MQTT_PORT=1883
+    MQTT_BASE=bilderrahmen   wie im Tab "Bilderrahmen"
+    INTERVAL=15              Sekunden je Bild, falls die Uhr nichts meldet
+    QUALITY=85               JPEG-Qualitaet
+    NOCAPTION=1              keine Bildunterschrift
+    NOPLACE=1                keinen Ortsnamen abfragen
+    REPEAT=1                 Wiederholungen erlauben
+
+Datenschutz: Hat ein Foto GPS-Daten, fragt das Skript den Ortsnamen bei nominatim.openstreetmap.org ab und
+sendet dafuer die auf etwa 1 km gerundeten Koordinaten dorthin. Mit NOPLACE=1 unterbleibt das.
+Ortsnamen: (c) OpenStreetMap-Mitwirkende (ODbL); es gelten die Nutzungsregeln von Nominatim (hoechstens eine
+Abfrage je Sekunde, das Skript haelt sich daran und merkt sich die Antworten).
+
+Lizenz der Skripte: GPL-3.0, wie das Projekt (siehe LICENSE).
+
+
+8. Fehlersuche
+--------------
+
+Protokoll ansehen:
+    tail -f /volume1/scripts/zufallsbild.log
+
+"\r: not found" oder "syntax error": Die Datei hat Windows-Zeilenenden. Beheben:
+    sed -i 's/\r$//' /volume1/scripts/zufallsbild.sh /volume1/scripts/mqtt_cli.pl
+
+"Kein Umrechner gefunden": ImageMagick, ffmpeg oder Python mit Pillow installieren.
+
+"Senden fehlgeschlagen": Adresse der Uhr pruefen (im Browser http://192.168.1.50 oeffnen). Die Uhr nimmt
+Bilder nur aus dem eigenen privaten Netz an.
+
+"Keine JPEG-Dateien in der Auswahl": Fotoordner im Befehl und Ordnerauswahl auf der Uhr pruefen.
+
+Skript liefert nichts: Auf der Seite "MQTT" der Uhr muss MQTT aktiviert und derselbe Broker eingetragen sein.
+Den Zustand zeigt bilderrahmen/synology/status.
+
+
+Kontakt: carleaner@gmx.de
+Projekt: https://github.com/holgiw/ESP32-Station-Clock

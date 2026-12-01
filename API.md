@@ -114,6 +114,7 @@ Mit dem Haken „Befehle empfangen“ auf der Seite „MQTT“ (ab Werk aus; auc
 | `tft` | `ON`, `OFF` | Display ein oder aus (dunkel) |
 | `brightness` | `0`–`255`, `up`, `down`, `auto` | feste Helligkeit; `up`/`down` in Schritten von 25 (`down` bis 5); `auto` zurück zur normalen Regelung |
 | `window` | z. B. `7-21` | Zeitfenster der vollen Helligkeit (von-bis, Stunden 0–23), wird gespeichert |
+| `frame` | `ON`, `OFF`, `NEXT` | Nur ESP32-S3-Touch-LCD-4: Bilderrahmen an, aus, nächstes Bild |
 | `set` | Name eines Uhren Sets | ruft das Set auf (Leerzeichen wie Unterstriche, Groß-/Kleinschreibung egal) |
 
 Nach jedem Befehl meldet die Uhr ihren Status, darunter `tft`, `brightness`, `brightness_mode` (`auto`/`fixed`), `window`, `set` (aktives Set, sonst leer) und `cmd_result` (`OK` oder Fehlertext). Eine feste Helligkeit und „Display aus“ gelten bis zum Neustart.

@@ -1111,6 +1111,12 @@
             if (slideCur != 0) startSlide(4, slideCur, 0, 150);
             if (startZone == 0 || abs(dx) >= MOVE_PX || abs(dy) >= MOVE_PX || touchLast - touchStart < DEBOUNCE_MS) return;
             if (startZone == 3) {
+                if (pictureFrameActive()) { // Bilderrahmen: Tippen holt das naechste Bild / picture frame: a tap fetches the next picture
+                    DEBUG_PRINTLN("[TOUCH] Tap - next picture");
+                    pictureFrameNext();
+                    blockedUntil = millis() + RELEASE_MS;
+                    return;
+                }
                 DEBUG_PRINTLN("[TOUCH] Tap in the middle - set picker");
                 faceMenu();
                 blockedUntil = millis() + RELEASE_MS;

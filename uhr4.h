@@ -12,6 +12,7 @@
 #include "display.h"
 #include "wordclock.h"
 #include "flipclock.h"
+#include "pictureframe.h"
 #include "presets_manager.h"
 #include "backup.h"
 #include "imu_rotation.h"

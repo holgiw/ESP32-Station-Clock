@@ -69,6 +69,21 @@
     constexpr const char* PK_FLIP_CARD         = "flipCard";
     constexpr const char* PK_FLIP_BG           = "flipBg";
 
+    // Bilderrahmen (ESP32-S3-Touch-LCD-4) / picture frame (ESP32-S3-Touch-LCD-4)
+
+    constexpr const char* PK_PF_ON             = "pfOn";
+    constexpr const char* PK_PF_SOURCE         = "pfSource";   // 0 = SD, 1 = Synology
+    constexpr const char* PK_PF_INTERVAL       = "pfInterval";
+    constexpr const char* PK_PF_RANDOM         = "pfRandom";
+    constexpr const char* PK_PF_FIT            = "pfFit";
+    constexpr const char* PK_PF_CAPTION        = "pfCaption";
+    constexpr const char* PK_PF_CAPTION_TOP    = "pfCapTop";
+    constexpr const char* PK_PF_CLOCK          = "pfClock";
+    constexpr const char* PK_PF_BASE           = "pfBase";     // MQTT-Basis des Skripts / MQTT base of the script
+    constexpr const char* PK_PF_FOLDERS        = "pfFolders";
+    constexpr const char* PK_PF_IN_ORDER       = "pfInOrder";
+    constexpr const char* PK_PF_SD_FOLDER      = "pfSdFolder"; // Ordner der SD-Karte, leer = alle / folder of the SD card, empty = all
+
     // Zifferblatt / Darstellung
     // Clock Face / Display
 

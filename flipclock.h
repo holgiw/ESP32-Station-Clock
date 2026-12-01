@@ -40,6 +40,7 @@
     bool renderFlipClockFrame(uint8_t displayNum, uint8_t rotation, const struct tm& t, bool noTimeYet,
                               bool forceRender, bool& firstRunRef);
     uint32_t flipClockPictureSeq(); // zaehlt fertige Bilder (Vorschau) / counts finished pictures (preview)
+    String flipClockPreviewFlaps(); // Klappen "x,y,w,h;..." in der Reihenfolge des Umklappens / flaps in flip order
 
     // Uhren Sets: Parameter aus den Einstellungen bzw. ab Werk, Erkennen, Vergleichen, Miniatur um 10:10
     // Clock sets: parameters from the settings or factory ones, recognising, comparing, thumbnail at 10:10

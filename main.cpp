@@ -594,6 +594,9 @@ void setup() {
 #if HAS_FLIP_CLOCK
         loadFlipClockSettings();
 #endif
+#if BOARD_WAVESHARE_S3_LCD4
+        loadPictureFrameSettings();
+#endif
         if (!boardLedEnabled) setLedOff();
 
         DEBUG_PRINTLN("[SETUP] Initializing..");
@@ -1642,6 +1645,9 @@ void setup() {
         checkTouch();
         updateBrightness();
         mqttTick();
+#if BOARD_WAVESHARE_S3_LCD4
+        pictureFrameTick();
+#endif
         checkLogFlush();
         checkLoggingExpiry();
 

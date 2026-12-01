@@ -114,6 +114,7 @@ With the checkbox "Accept commands" on the page "MQTT" (off by default; also via
 | `tft` | `ON`, `OFF` | display on or off (dark) |
 | `brightness` | `0`–`255`, `up`, `down`, `auto` | fixed brightness; `up`/`down` in steps of 25 (`down` to 5); `auto` returns to the normal control |
 | `window` | e.g. `7-21` | time window of full brightness (from-until, hours 0–23), stored |
+| `frame` | `ON`, `OFF`, `NEXT` | ESP32-S3-Touch-LCD-4 only: picture frame on, off, next picture |
 | `set` | name of a clock set | applies the set (blanks like underscores, case does not matter) |
 
 After every command the clock reports its status, including `tft`, `brightness`, `brightness_mode` (`auto`/`fixed`), `window`, `set` (active set, else empty) and `cmd_result` (`OK` or an error text). A fixed brightness and "display off" last until the restart.

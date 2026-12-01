@@ -8,6 +8,7 @@
     void mqttTick();
     String mqttStatusText();
     void setupMqttRoutes();
+    void mqttCmdPublish(const String& topic, const String& payload, bool retain); // ueber die Befehlsverbindung / via the command connection
 
     extern bool mqttEnabled;
     extern bool mqttCommands; // Befehle ueber <Basis>/<Hostname>/cmd/... / commands via <base>/<host name>/cmd/...

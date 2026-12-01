@@ -3248,6 +3248,7 @@
         if (altClockActive()) {
             handsHidden[displayNum - 1] = true;
 #if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameActive()) return renderPictureFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
             if (wordClockEnabled) return renderWordClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
 #endif
             return renderFlipClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);

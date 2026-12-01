@@ -16,7 +16,7 @@
     // start page's radio inputs, and generateSettingsTabNav().
 
 #if BOARD_WAVESHARE_S3_LCD4
-    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "flipuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
+    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "flipuhr", "bilderrahmen", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #elif HAS_FLIP_CLOCK
     static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "flipuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #else
@@ -32,7 +32,7 @@
     // untranslated, the same way "DCF77" stays a protocol name.
 
 #if BOARD_WAVESHARE_S3_LCD4
-    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "Flip clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "Flip clock", "Picture frame", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #elif HAS_FLIP_CLOCK
     static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "Flip clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #else
@@ -43,6 +43,10 @@
 
 
 #if HAS_FLIP_CLOCK
+
+#if BOARD_WAVESHARE_S3_LCD4
+    static bool pfDelivery = false, pfDeliveryOk = true; // Lieferung des Synology-Skripts / delivery of the Synology script
+#endif
 
     // Miniatur eines Wortuhr- oder Flip-Uhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
     // Thumbnail of a word or flip clock set as 16 bit BMP (RGB565, 100 x 100)
@@ -992,6 +996,7 @@
         sig += "|" + String(hubSize);
         sig += "|" + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? 1 : 0);
 #if BOARD_WAVESHARE_S3_LCD4
+        if (pictureFrameActive()) return sig + "|w" + String(tftRotation1) + "." + String(pictureFramePictureSeq()) + "p";
         if (wordClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(wordClockPictureSeq()); // Wortuhr: Rotation und Bildzaehler / word clock: rotation and picture counter
 #endif
 #if HAS_FLIP_CLOCK
@@ -2056,6 +2061,18 @@
         }
 #endif
 
+#if BOARD_WAVESHARE_S3_LCD4
+        if (modeHasArg("pictureFrame") || modeHasArg("pfSource") || modeHasArg("pfInterval")) {
+            if (modeHasArg("pfSource")) pf.source = modeArg("pfSource") == "synology" ? PF_SOURCE_SYNOLOGY : PF_SOURCE_SD;
+            if (modeHasArg("pfInterval")) pf.interval = (uint16_t)constrain(modeArg("pfInterval").toInt(), 3L, 3600L);
+            if (modeHasArg("pictureFrame")) pictureFrameSwitch(modeArg("pictureFrame") == "1" || modeArg("pictureFrame").equalsIgnoreCase("true"));
+            else pictureFrameSwitch(pf.enabled); // Quelle kann gewechselt haben / the source may have changed
+        }
+        else if (modeHasArg("face") || modeHasArg("wordClock") || modeHasArg("flipClock")) {
+            pictureFrameOff();
+        }
+#endif
+
         if (modeHasArg("showSecondHand")) {
             String showSecondHandArg = modeArg("showSecondHand");
             showSecondHand = (showSecondHandArg == "1" || showSecondHandArg.equalsIgnoreCase("true")); // Konvertiere zu bool
@@ -2126,6 +2143,7 @@
             const String query = presets[i].url.substring(q + 1);
 #if BOARD_WAVESHARE_S3_LCD4
             if (wordClockQueryIsWord(query)) return wordClockEnabled;
+            if (pictureFrameQueryIsFrame(query)) return pictureFrameActive();
 #endif
 #if HAS_FLIP_CLOCK
             if (flipClockQueryIsFlip(query)) return flipClockEnabled;
@@ -2517,8 +2535,13 @@
             snprintf(hex, sizeof(hex), "#%06lX", (unsigned long)c);
             return String(hex);
         };
-        chunk += "<li><b>clock</b>: " + String(wordClockEnabled ? "word clock" : (flipClockEnabled ? "flip clock" : "analog clock")) + "</li>";
+        const char* shown = wordClockEnabled ? "word clock" : (flipClockEnabled ? "flip clock" : "analog clock");
 #if BOARD_WAVESHARE_S3_LCD4
+        if (pictureFrameActive()) shown = "picture frame";
+#endif
+        chunk += "<li><b>clock</b>: " + String(shown) + "</li>";
+#if BOARD_WAVESHARE_S3_LCD4
+        if (pictureFrameActive()) chunk += "<li><b>pictureFrame</b>: " + pictureFrameStatus() + ", " + String(pf.interval) + " s</li>";
         if (wordClockEnabled) {
             if (currentLanguage == "de") chunk += "<li><b>wordStyle</b>: " + String(wordClockStyle == 0 ? "Viertel nach / Viertel vor" : "Viertel / Dreiviertel") + "</li>";
             else chunk += "<li><b>wordAmPm</b>: " + String(wordClockAmPm ? "true" : "false") + "</li>";
@@ -3446,6 +3469,109 @@
 #endif
 #if BOARD_WAVESHARE_S3_LCD4
 
+        // Tab Bilderrahmen speichern, SD neu einlesen, Skript starten/stoppen, Ordnerauswahl des Skripts
+        // Save the picture frame tab, read the SD card again, start/stop the script, folder selection of the script
+
+        webserver.on("/applypictureframe", HTTP_POST, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            pf.source = webserver.arg("pfSource") == "synology" ? PF_SOURCE_SYNOLOGY : PF_SOURCE_SD;
+            pf.interval = (uint16_t)argToIntClamped("pfInterval", pf.interval, 3, 3600);
+            pf.random = webserver.hasArg("pfRandom");
+            pf.fit = webserver.arg("pfFit") == "1";
+            pf.caption = webserver.hasArg("pfCaption");
+            pf.captionTop = webserver.arg("pfCaptionTop") == "1";
+            pf.clock = webserver.hasArg("pfClock");
+            pf.inOrder = webserver.arg("pfOrder") == "seq";
+            if (webserver.hasArg("pfSdFolder")) pf.sdFolder = webserver.arg("pfSdFolder");
+            String base = webserver.arg("pfBase");
+            String cleaned;
+            for (size_t i = 0; i < base.length() && cleaned.length() < 40; i++) {
+                const char c = base[i];
+                if (isalnum((unsigned char)c) || c == '_' || c == '-' || c == '/') cleaned += c;
+            }
+            pf.base = cleaned.length() ? cleaned : String("bilderrahmen");
+            const bool on = webserver.hasArg("pictureFrame");
+            pictureFrameSwitch(on);
+            redirectTo("/?tab=bilderrahmen&msg=Settings%20saved");
+            });
+
+        webserver.on("/pictureframe/action", HTTP_POST, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            const String action = webserver.arg("do");
+            if (action == "format") {
+                const bool done = pictureFrameFormatCard();
+                redirectTo(done ? "/?tab=bilderrahmen&msg=SD%20card%20formatted" : "/?tab=bilderrahmen");
+                return;
+            }
+            if (action == "rescan") pictureFrameRescan();
+            else if (action == "start" || action == "stop") mqttCmdPublish(pf.base + "/synology/cmd", action, false);
+            else if (action == "next") pictureFrameNext();
+            else if (action == "clear") pf.folders = "";
+            else if (action == "remove") {
+                const int drop = webserver.arg("i").toInt();
+                String kept;
+                int index = 0, pos = 0;
+                while (pos < (int)pf.folders.length()) {
+                    int end = pf.folders.indexOf('|', pos);
+                    if (end < 0) end = pf.folders.length();
+                    if (index++ != drop) kept += (kept.length() ? "|" : "") + pf.folders.substring(pos, end);
+                    pos = end + 1;
+                }
+                pf.folders = kept;
+            }
+            else if (action == "add") {
+                String value = webserver.arg("value");
+                value.trim();
+                const String kind = webserver.arg("kind");
+                const bool ok = (kind == "R" || kind == "F" || kind == "K") && value.indexOf('|') < 0 && value.indexOf("..") < 0 &&
+                                (value.length() || kind != "K") && value.length() <= 200 && pf.folders.length() + value.length() < 1500;
+                if (ok) pf.folders += (pf.folders.length() ? "|" : "") + kind + ":" + value;
+            }
+            if (action == "clear" || action == "remove" || action == "add") savePictureFrameSettings();
+            redirectTo("/?tab=bilderrahmen");
+            });
+
+        // Ein Bild je Anfrage auf die SD-Karte; die Seite schickt sie nacheinander und schon verkleinert
+        // One picture per request onto the SD card; the page sends them one after another, already reduced
+
+        static bool pfUploadOk = false;
+        webserver.on("/pictureframe/upload", HTTP_POST, []() {
+            webserver.send(pfUploadOk ? 200 : 500, "text/plain", pfUploadOk ? "OK" : "FAIL");
+            pfUploadOk = false;
+            }, []() {
+            HTTPUpload& upload = webserver.upload();
+            static size_t total = 0;
+            if (upload.status == UPLOAD_FILE_START) {
+                total = 0;
+                pfUploadOk = isPrivateNetworkIp(webserver.client().remoteIP()) && pictureFrameUploadStart(upload.filename);
+            }
+            else if (upload.status == UPLOAD_FILE_WRITE) {
+                total += upload.currentSize;
+                if (pfUploadOk) pfUploadOk = total <= 1024 * 1024 && pictureFrameUploadWrite(upload.buf, upload.currentSize);
+            }
+            else if (upload.status == UPLOAD_FILE_END) pfUploadOk = pictureFrameUploadEnd(pfUploadOk);
+            else if (upload.status == UPLOAD_FILE_ABORTED) {
+                pictureFrameUploadEnd(false);
+                pfUploadOk = false;
+            }
+            });
+
+        webserver.on("/api/pfbrowse", HTTP_GET, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            webserver.sendHeader("Cache-Control", "no-store");
+            if (webserver.hasArg("path")) pictureFrameBrowseRequest(webserver.arg("path"));
+            webserver.send(200, "text/plain; charset=utf-8", webserver.hasArg("path") ? String("") : pictureFrameBrowseReply());
+            });
+
         // Tab Wortuhr speichern; mit removeImage nur das Hintergrundbild loeschen
         // Save the word clock tab; with removeImage only delete the background picture
 
@@ -3635,6 +3761,9 @@
                 }
 #endif
                 flipClockOff();
+#if BOARD_WAVESHARE_S3_LCD4
+                pictureFrameOff();
+#endif
             }
 #endif
             redirectTo("/?tab=zifferblatt&msg=Settings%20saved");
@@ -4692,20 +4821,52 @@
                 chunk += "</div>";
                 chunk += "<canvas id='wordPreview' width='" + String(CLOCK_WIDTH) + "' height='" + String(CLOCK_WIDTH) + "' style='display:block;margin:20px auto;width:" + String(previewSize) +
                          "px;max-width:100%;border:3px solid #333;background:#000;" + (BOARD_RGB_PANEL ? "" : "border-radius:50%;") + "'></canvas>";
-                chunk += "<script>(function(){var cv=document.getElementById('wordPreview'),ctx=cv.getContext('2d');";
+                // Das Bild kommt fertig von der Uhr; Umklappen (Flip-Uhr) und Aufblenden (Wortuhr) macht der Browser nach
+                // The picture comes finished from the clock; the browser recreates flipping (flip clock) and fading (word clock)
+
+                chunk += "<script>(function(){var cv=document.getElementById('wordPreview'),ctx=cv.getContext('2d'),n=cv.width,cur=null,job=0;";
                 chunk += "var sl=document.getElementById('previewSizeSlider'),out=document.getElementById('previewSizeValue');";
                 chunk += "var sig='" + escapeForJsStringLiteral(previewSig, '\'') + "';";
-                chunk += "function turn(){var m=sig.match(/\\|w(\\d)\\./);cv.style.transform='rotate('+(m?-90*(m[1]&3):0)+'deg)';}";
-                chunk += "function load(){fetch('/api/wordimg',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.arrayBuffer();}).then(function(ab){";
-                chunk += "var b=new Uint8Array(ab),n=cv.width;if(b.length<2*n*n)return;var id=ctx.createImageData(n,n);for(var i=0;i<n*n;i++){var v=(b[2*i]<<8)|b[2*i+1];";
-                chunk += "id.data[4*i]=(v>>11)*255/31;id.data[4*i+1]=((v>>5)&63)*255/63;id.data[4*i+2]=(v&31)*255/31;id.data[4*i+3]=255;}";
-                chunk += "ctx.putImageData(id,0,0);}).catch(function(){});}";
+                chunk += "function canvas(){var c=document.createElement('canvas');c.width=n;c.height=n;return c;}";
+
+                // RGB565 in ein aufrechtes Bild wandeln (rot = Software-Drehung des Panels)
+                // Turn RGB565 into an upright picture (rot = software rotation of the panel)
+
+                chunk += "function picture(b,rot){var raw=canvas(),x=raw.getContext('2d'),id=x.createImageData(n,n);for(var i=0;i<n*n;i++){var v=(b[2*i]<<8)|b[2*i+1];";
+                chunk += "id.data[4*i]=(v>>11)*255/31;id.data[4*i+1]=((v>>5)&63)*255/63;id.data[4*i+2]=(v&31)*255/31;id.data[4*i+3]=255;}x.putImageData(id,0,0);";
+                chunk += "var c=canvas(),y=c.getContext('2d');y.translate(n/2,n/2);y.rotate(-(rot&3)*Math.PI/2);y.drawImage(raw,-n/2,-n/2);return c;}";
+                chunk += "function differs(a,b,r){var p=a.getContext('2d').getImageData(r[0],r[1],r[2],r[3]).data,q=b.getContext('2d').getImageData(r[0],r[1],r[2],r[3]).data;";
+                chunk += "for(var i=0;i<p.length;i+=4){if(p[i]!==q[i]||p[i+1]!==q[i+1]||p[i+2]!==q[i+2])return true;}return false;}";
+                chunk += "function part(src,x,y,w,h,ty,th){if(th>0)ctx.drawImage(src,x,y,w,h,x,ty,w,th);}";
+
+                // Wie die Uhr: oben schon neu, unten noch alt; erst faellt die alte obere Klappe, dann klappt die neue auf
+                // Like the clock: new at the top, old at the bottom; the old upper flap falls, then the new one opens
+
+                chunk += "function flip(a,b,r,p){var x=r[0],y=r[1],w=r[2],h=r[3],half=h>>1,c=Math.cos(p*Math.PI),fh=Math.round(half*Math.abs(c));";
+                chunk += "part(b,x,y,w,half,y,half);part(a,x,y+half,w,h-half,y+half,h-half);";
+                chunk += "if(c>0)part(a,x,y,w,half,y+half-fh,fh);else part(b,x,y+half,w,half,y+half,fh);";
+                chunk += "ctx.fillStyle='rgba(0,0,0,'+(0.47*(1-Math.abs(c)))+')';ctx.fillRect(x,c>0?y+half-fh:y+half,w,fh);";
+                chunk += "part(a,x,y+half-1,w,2,y+half-1,2);}";
+                chunk += "function show(next,mode,ms,flaps){var prev=cur,id=++job,list=[],t0=null;cur=next;";
+                chunk += "if(prev&&mode==='flip')list=flaps.filter(function(r){return differs(prev,next,r);});";
+                chunk += "if(!prev||!ms||(mode==='flip'&&!list.length)){ctx.drawImage(next,0,0);return;}";
+                chunk += "var total=mode==='flip'?ms*list.length:ms;";
+                chunk += "function step(t){if(id!==job)return;if(t0===null)t0=t;var e=t-t0;if(e>=total){ctx.drawImage(next,0,0);return;}";
+                chunk += "ctx.drawImage(prev,0,0);";
+                chunk += "if(mode==='flip'){var k=Math.floor(e/ms);for(var i=0;i<k;i++){var d=list[i];ctx.drawImage(next,d[0],d[1],d[2],d[3],d[0],d[1],d[2],d[3]);}";
+                chunk += "var p=(e-k*ms)/ms;flip(prev,next,list[k],p*p*(3-2*p));}";
+                chunk += "else{ctx.globalAlpha=e/total;ctx.drawImage(next,0,0);ctx.globalAlpha=1;}";
+                chunk += "requestAnimationFrame(step);}requestAnimationFrame(step);}";
+                chunk += "function load(){fetch('/api/wordimg',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;";
+                chunk += "var rot=+r.headers.get('X-Rot')||0,ms=+r.headers.get('X-Anim')||0,mode=r.headers.get('X-Mode')||'';";
+                chunk += "var flaps=(r.headers.get('X-Flaps')||'').split(';').filter(Boolean).map(function(s){return s.split(',').map(Number);});";
+                chunk += "return r.arrayBuffer().then(function(ab){var b=new Uint8Array(ab);if(b.length<2*n*n)return;show(picture(b,rot),mode,ms,flaps);});}).catch(function(){});}";
                 chunk += "function poll(){fetch('/api/currentTime',{cache:'no-store'}).then(function(r){return r.json();}).then(function(t){";
-                chunk += "if(t.previewSig===sig)return;sig=t.previewSig;if(sig.indexOf('|w')<0){location.reload();return;}turn();load();";
-                chunk += "}).catch(function(){}).then(function(){setTimeout(poll,3000);});}";
+                chunk += "if(t.previewSig===sig)return;sig=t.previewSig;if(sig.indexOf('|w')<0){location.reload();return;}load();";
+                chunk += "}).catch(function(){}).then(function(){setTimeout(poll,1000);});}";
                 chunk += "sl.addEventListener('input',function(){cv.style.width=sl.value+'px';out.textContent=sl.value;});";
                 chunk += "sl.addEventListener('change',function(){fetch('/api/setPreviewSize?size='+sl.value,{cache:'no-store'}).catch(function(){});});";
-                chunk += "turn();load();setTimeout(poll,3000);})();</script>";
+                chunk += "load();setTimeout(poll,1000);})();</script>";
                 chunk += "</body></html>";
                 webserver.sendContent(chunk);
                 webserver.sendContent("");
@@ -5468,7 +5629,7 @@
             if (altClockActive()) {
                 webserver.sendHeader("Cache-Control", "no-store");
 #if BOARD_WAVESHARE_S3_LCD4
-                sendWordThumbBmp(flipClockEnabled ? flipClockPresetParams() : wordClockPresetParams());
+                sendWordThumbBmp(pictureFrameActive() ? pictureFramePresetParams() : (flipClockEnabled ? flipClockPresetParams() : wordClockPresetParams()));
 #else
                 sendWordThumbBmp(flipClockPresetParams());
 #endif
@@ -6464,6 +6625,116 @@
             chunk = "";
 #endif
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+            // Panel Bilderrahmen: Anzeige, Quelle SD oder Synology, Ordnerauswahl
+            // Picture frame panel: display, source SD or Synology, folder selection
+
+            chunk += "<div class='tabpanel panel-bilderrahmen'>";
+            chunk += "<form action='/applypictureframe' method='POST'><div class='card'>";
+            {
+                auto select = [](const char* name, bool second, const char* v1, const String& t1, const char* v2, const String& t2) {
+                    return String("<select name='") + name + "'><option value='" + v1 + "'" + (second ? "" : " selected") + ">" + t1 +
+                           "</option><option value='" + v2 + "'" + (second ? " selected" : "") + ">" + t2 + "</option></select>";
+                };
+                chunk += checkboxRow("pictureFrame", pf.enabled, translate("Picture frame"), translate("Shows pictures instead of the clock. Clock sets switch between them"));
+                chunk += "<div>" + translate("Source") + " " + infoTip(translate("SD: JPEG files on the card in the board, folders included. Synology: the script zufallsbild.sh sends the pictures to the address of this clock"));
+                chunk += "<br>" + select("pfSource", pf.source == PF_SOURCE_SYNOLOGY, "sd", translate("SD card"), "synology", "Synology") + "</div>";
+                chunk += "<div>" + translate("Seconds per picture") + "<br><input type='number' name='pfInterval' min='3' max='3600' value='" + String(pf.interval) + "'></div>";
+                chunk += "<div>" + translate("Presentation") + "<br>" + select("pfFit", pf.fit, "0", translate("Fill the screen (crop)"), "1", translate("Whole picture")) + "</div>";
+                chunk += "<div>" + translate("Folder on the SD card") + " " + infoTip(translate("Only pictures of this folder and its subfolders are shown"));
+                chunk += "<br><select name='pfSdFolder'><option value=''>" + translate("All folders") + "</option>";
+                std::vector<String> folderList = pictureFrameFolders();
+                if (pf.sdFolder.length() && std::find(folderList.begin(), folderList.end(), pf.sdFolder) == folderList.end()) folderList.push_back(pf.sdFolder);
+                for (const String& folder : folderList) {
+                    chunk += "<option value='" + escapeHtmlText(folder) + "'" + (folder == pf.sdFolder ? " selected" : "") + ">" + escapeHtmlText(folder) + "</option>";
+                }
+                chunk += "</select></div>";
+                chunk += checkboxRow("pfRandom", pf.random, translate("Random order"), translate("SD card only; the Synology order is set below"));
+                chunk += checkboxRow("pfCaption", pf.caption, translate("Show caption"), translate("SD: from a .txt file of the same name. Synology: date and place sent by the script"));
+                chunk += "<div>" + translate("Caption position") + "<br>" + select("pfCaptionTop", pf.captionTop, "0", translate("Bottom"), "1", translate("Top")) + "</div>";
+                chunk += checkboxRow("pfClock", pf.clock, translate("Show time"), translate("Small time in the corner opposite to the caption"));
+                chunk += "<div>" + translate("Synology MQTT base") + " " + infoTip(translate("Base topic of the script (MQTT_BASE). The broker is the one on the MQTT page, where MQTT has to be enabled"));
+                chunk += "<br><input type='text' name='pfBase' maxlength='40' value='" + escapeHtmlText(pf.base) + "'></div>";
+                chunk += "<div>" + translate("Synology order") + "<br>" + select("pfOrder", pf.inOrder, "random", translate("Random"), "seq", translate("In order")) + "</div>";
+            }
+            chunk += "</div><div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div></form>";
+
+            chunk += "<div class='card'><p>" + escapeHtmlText(pictureFrameStatus()) + "</p>";
+            auto button = [](const char* action, const String& label) {
+                return String("<form action='/pictureframe/action' method='POST' style='display:inline'><input type='hidden' name='do' value='") + action +
+                       "'><button type='submit' style='width:auto'>" + label + "</button></form>";
+            };
+            chunk += button("next", translate("Next picture")) + button("rescan", translate("Read SD card again"));
+            chunk += "<form action='/pictureframe/action' method='POST' onsubmit=\"return confirm('" +
+                     translate("Format the SD card? All files on it are deleted. This can take a minute") + "')\">"
+                     "<input type='hidden' name='do' value='format'><button type='submit' style='width:auto'>" +
+                     translate("Format SD card (FAT32)") + "</button></form>";
+            if (pf.source == PF_SOURCE_SD) {
+                chunk += "<hr><p><b>" + translate("Upload pictures") + "</b> " +
+                         infoTip(translate("Choose several photos or a whole folder. The browser reduces them to 480 x 480 (crop and whole picture) and stores them in the target folder on the SD card; subfolders are kept, same names are replaced")) + "</p>";
+                chunk += "<div>" + translate("Target folder") + "<br><input type='text' id='pfDir' value='bilder' maxlength='100' list='pfDirList'><datalist id='pfDirList'>";
+                for (const String& folder : pictureFrameFolders()) chunk += "<option value='" + escapeHtmlText(folder) + "'>";
+                chunk += "</datalist></div>";
+                chunk += "<div>" + translate("Pictures") + "<br><input type='file' id='pfFiles' accept='image/*' multiple></div>";
+                chunk += "<div>" + translate("or a whole folder") + "<br><input type='file' id='pfFolder' webkitdirectory multiple></div>";
+                chunk += "<button type='button' style='width:auto' onclick='pfUpload()'>" + translate("Upload") + "</button><p id='pfProgress'></p>";
+                chunk += "<script>function pfScale(img,fit){var c=document.createElement('canvas');c.width=c.height=480;var x=c.getContext('2d');x.fillStyle='#000';x.fillRect(0,0,480,480);";
+                chunk += "var z=(fit?Math.min:Math.max)(480/img.width,480/img.height),w=img.width*z,h=img.height*z;x.imageSmoothingQuality='high';x.drawImage(img,(480-w)/2,(480-h)/2,w,h);";
+                chunk += "return new Promise(function(done){c.toBlob(done,'image/jpeg',0.85);});}";
+                chunk += "function pfSend(blob,name){var d=new FormData();d.append('file',blob,name);return fetch('/pictureframe/upload',{method:'POST',body:d}).then(function(r){if(!r.ok)throw 0;});}";
+                // Ordner stecken mit "~" im Dateinamen; Umlaute umschreiben
+                // Folders are packed into the file name with "~"; umlauts transcribed
+
+                chunk += "function pfClean(s){return s.toLowerCase().replace(/\\u00e4/g,'ae').replace(/\\u00f6/g,'oe').replace(/\\u00fc/g,'ue').replace(/\\u00df/g,'ss').replace(/[^a-z0-9_-]/g,'_');}";
+                chunk += "function pfName(f){var parts=(f.webkitRelativePath||f.name).split('/'),file=parts.pop();";
+                chunk += "var dirs=document.getElementById('pfDir').value.split('/').concat(parts).filter(Boolean).map(pfClean);";
+                chunk += "return dirs.concat([pfClean(file.replace(/\\.[^.]*$/,'').replace(/-fit$/i,''))]).join('~');}";
+                chunk += "function pfUpload(){var list=Array.from(document.getElementById('pfFiles').files).concat(Array.from(document.getElementById('pfFolder').files)).filter(function(f){return /^image\\//.test(f.type);});";
+                chunk += "var out=document.getElementById('pfProgress'),n=0,bad=0;if(!list.length)return;";
+                chunk += "function next(){if(n>=list.length){if(bad){out.textContent='" + translate("Failed") + ": '+bad+' / '+list.length;return;}";
+                chunk += "fetch('/pictureframe/action',{method:'POST',body:new URLSearchParams({do:'rescan'})}).then(function(){location.href='/?tab=bilderrahmen&msg=Pictures%20uploaded';});return;}";
+                chunk += "var f=list[n++],base=pfName(f);out.textContent=n+' / '+list.length+': '+f.name;";
+                chunk += "createImageBitmap(f,{imageOrientation:'from-image'}).then(function(img){return pfScale(img,false).then(function(b){return pfSend(b,base+'.jpg');})";
+                chunk += ".then(function(){return pfScale(img,true);}).then(function(b){return pfSend(b,base+'-fit.jpg');});}).catch(function(){bad++;}).then(next);}next();}</script>";
+            }
+            if (pf.source == PF_SOURCE_SYNOLOGY) {
+                chunk += button("start", translate("Start script")) + button("stop", translate("Stop script"));
+                chunk += "<hr><p><b>" + translate("Folders on the Synology") + "</b></p><ul>";
+                int index = 0, pos = 0;
+                while (pos < (int)pf.folders.length()) {
+                    int end = pf.folders.indexOf('|', pos);
+                    if (end < 0) end = pf.folders.length();
+                    const String e = pf.folders.substring(pos, end);
+                    const String kind = e.startsWith("K:") ? translate("Keywords") : (e.startsWith("R:") ? translate("with subfolders") : translate("only this folder"));
+                    chunk += "<li>" + escapeHtmlText(e.substring(2).length() ? e.substring(2) : String("/")) + " (" + kind + ") "
+                             "<form action='/pictureframe/action' method='POST' style='display:inline'><input type='hidden' name='do' value='remove'>"
+                             "<input type='hidden' name='i' value='" + String(index++) + "'><button type='submit' style='width:auto;padding:2px 8px'>&times;</button></form></li>";
+                    pos = end + 1;
+                }
+                if (!pf.folders.length()) chunk += "<li>" + translate("All pictures") + "</li>";
+                chunk += "</ul>" + button("clear", translate("All pictures"));
+                chunk += "<form action='/pictureframe/action' method='POST'><input type='hidden' name='do' value='add'><input type='hidden' name='kind' value='K'>"
+                         "<input type='text' name='value' maxlength='80' placeholder='" + translate("Keywords, e.g. Irland, 2021") + "'><button type='submit'>" + translate("Add") + "</button></form>";
+                chunk += "<p><button type='button' style='width:auto' onclick='pfList(\"\")'>" + translate("Browse folders") + "</button></p><div id='pfDirs'></div>";
+                chunk += "<form action='/pictureframe/action' method='POST' id='pfAdd'><input type='hidden' name='do' value='add'><input type='hidden' name='kind'><input type='hidden' name='value'></form>";
+                chunk += "<script>function pfPick(k,p){var f=document.getElementById('pfAdd');f.kind.value=k;f.value.value=p;f.submit();}";
+                chunk += "function pfList(path){var d=document.getElementById('pfDirs');d.textContent='...';var n=0;";
+                chunk += "fetch('/api/pfbrowse?path='+encodeURIComponent(path)).then(function wait(){setTimeout(function(){fetch('/api/pfbrowse').then(function(r){return r.text();}).then(function(t){";
+                chunk += "if(!t){if(++n<10)return wait();d.textContent='?';return;}var l=t.split('\\n');d.textContent='';";
+                chunk += "function link(text,fn){var a=document.createElement('a');a.href='#';a.textContent=text;a.style.marginRight='10px';a.onclick=function(){fn();return false;};return a;}";
+                chunk += "function row(){var p=document.createElement('p');for(var i=0;i<arguments.length;i++)p.appendChild(arguments[i]);d.appendChild(p);}";
+                chunk += "var base=l[0];if(base)row(link('..',function(){pfList(base.indexOf('/')<0?'':base.substring(0,base.lastIndexOf('/')));}));";
+                chunk += "l.slice(1).filter(Boolean).forEach(function(name){var full=base?base+'/'+name:name;";
+                chunk += "row(link(name,function(){pfList(full);}),link('+ " + translate("with subfolders") + "',function(){pfPick('R',full);}),link('+ " + translate("only this folder") + "',function(){pfPick('F',full);}));});";
+                chunk += "});},700);});}</script>";
+            }
+            chunk += "</div></div>"; // Ende panel-bilderrahmen / end panel-bilderrahmen
+
+            webserver.sendContent(chunk);
+            chunk = "";
+#endif
+
             // Panel TFT: Displaytyp, Rotation, Touch-Bedienung
             // TFT panel: display type, rotation, touch control
 
@@ -7204,6 +7475,13 @@
         // Process file upload
 
         webserver.on("/upload", HTTP_POST, []() {
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pfDelivery) { // das Skript erwartet "OK" / the script expects "OK"
+                pfDelivery = false;
+                webserver.send(pfDeliveryOk ? 200 : 500, "text/plain", pfDeliveryOk ? "OK" : "FAIL");
+                return;
+            }
+#endif
             if (uploadSuccess) {
                 redirectTo("/listfilesFaces?msg=Clock%20face%20uploaded");
             }
@@ -8310,7 +8588,7 @@
 
         webserver.on("/api/wordimg", HTTP_GET, []() {
 #if BOARD_WAVESHARE_S3_LCD4
-            const uint8_t* buf = (const uint8_t*)(flipClockEnabled ? (const uint16_t*)backgroundSprite.getBuffer() : wordClockPicture());
+            const uint8_t* buf = (const uint8_t*)(flipClockEnabled || pictureFrameActive() ? (const uint16_t*)backgroundSprite.getBuffer() : wordClockPicture());
 #else
             const uint8_t* buf = (const uint8_t*)backgroundSprite.getBuffer();
 #endif
@@ -8319,6 +8597,30 @@
                 return;
             }
             const size_t total = (size_t)CLOCK_WIDTH * CLOCK_WIDTH * 2;
+
+            // Fuer die Animation der Vorschau: Drehung, Art, Dauer und die Klappen
+            // For the animation of the preview: rotation, kind, duration and the flaps
+
+            webserver.sendHeader("Cache-Control", "no-store");
+            webserver.sendHeader("X-Rot", String(gc9d01SwRotation ? tftRotation1 & 3 : 0));
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameActive()) {
+                webserver.sendHeader("X-Mode", "fade");
+                webserver.sendHeader("X-Anim", "600");
+            }
+            else
+#endif
+            if (flipClockEnabled) {
+                webserver.sendHeader("X-Mode", "flip");
+                webserver.sendHeader("X-Anim", String(flipClockAnim));
+                webserver.sendHeader("X-Flaps", flipClockPreviewFlaps());
+            }
+#if BOARD_WAVESHARE_S3_LCD4
+            else {
+                webserver.sendHeader("X-Mode", "fade");
+                webserver.sendHeader("X-Anim", String(wordClockFade));
+            }
+#endif
             webserver.setContentLength(total);
             webserver.send(200, "application/octet-stream", "");
             for (size_t off = 0; off < total; off += 4096) {
@@ -8946,11 +9248,65 @@
         return "/" + name;
     }
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+    // Lieferbilder des Synology-Skripts (Name beginnt mit "00-"): nur in den PSRAM, nichts in den Flash
+    // Pictures delivered by the Synology script (name starts with "00-"): into PSRAM only, nothing into flash
+
+
+    static bool handleFrameDelivery(HTTPUpload& upload) {
+        static uint8_t* buf = nullptr;
+        static size_t len = 0;
+        constexpr size_t MAX_LEN = 1024 * 1024;
+        String name = upload.filename;
+        name.toLowerCase();
+        if (webserver.uri() != "/upload" || !name.startsWith("00-")) return false;
+        if (upload.status == UPLOAD_FILE_START) {
+            if (!pfDelivery) pfDeliveryOk = true;
+            pfDelivery = true;
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) pfDeliveryOk = false;
+            free(buf);
+            buf = pfDeliveryOk ? (uint8_t*)preferPsramMalloc(MAX_LEN) : nullptr;
+            len = 0;
+            if (!buf) pfDeliveryOk = false;
+        }
+        else if (upload.status == UPLOAD_FILE_WRITE) {
+            if (!buf || len + upload.currentSize > MAX_LEN) pfDeliveryOk = false;
+            else {
+                memcpy(buf + len, upload.buf, upload.currentSize);
+                len += upload.currentSize;
+            }
+        }
+        else if (upload.status == UPLOAD_FILE_END && buf && pfDeliveryOk) {
+            if (name.endsWith(".txt")) {
+                String text;
+                text.concat((const char*)buf, (unsigned int)len);
+                pictureFrameDeliveredCaption(text);
+                free(buf);
+            }
+            else {
+                uint8_t* exact = (uint8_t*)ps_realloc(buf, len);
+                pictureFrameDelivered(exact ? exact : buf, len, name.endsWith("-fit.jpg"));
+            }
+            buf = nullptr;
+        }
+        else if (upload.status == UPLOAD_FILE_ABORTED) {
+            free(buf);
+            buf = nullptr;
+            pfDelivery = false;
+        }
+        return true;
+    }
+#endif
+
     // Handhabt den Datei-Upload
     // Handles the file upload
 
     void handleFileUpload() {
         HTTPUpload& upload = webserver.upload();
+#if BOARD_WAVESHARE_S3_LCD4
+        if (handleFrameDelivery(upload)) return;
+#endif
 
         if (upload.status == UPLOAD_FILE_START) {
             uploadFilePath = completeUploadName("/" + upload.filename, webserver.uri());

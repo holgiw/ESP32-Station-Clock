@@ -129,7 +129,7 @@ Each preset in the list has its own links/buttons for renaming and deleting (wit
 
 Presets are saved and restored with the **"Backup"** page.
 
-**Starter presets:** A new clock comes with the presets "Standard", "1-12", "I-XII" and "Sekundenfeld" for its self-generated clock faces and hand sets, on both ESP32-S3 boards also "Flipuhr", on the ESP32-S3-Touch-LCD-4 also "Wortuhr".
+**Starter presets:** A new clock comes with the presets "Standard", "1-12", "I-XII" and "Sekundenfeld" for its self-generated clock faces and hand sets, on both ESP32-S3 boards also "Flipuhr", on the ESP32-S3-Touch-LCD-4 also "Wortuhr", "Bilderrahmen" (SD card) and "Bilderrahmen_Synology".
 
 **Full backup of the whole clock:** The **"Backup"** page (in the navigation) saves all settings, presets, clock faces and hand sets in **one** file. It can be restored on the same or another clock with the same display type. WiFi credentials are only included on request (encrypted, but with a key that is the same in every firmware - so not secure).
 

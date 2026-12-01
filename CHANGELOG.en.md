@@ -5,6 +5,8 @@
 ## 2026-12-01
 
 ### Added
+- ESP32-S3-Touch-LCD-4: picture frame mode ("Picture frame" tab, starter sets "Bilderrahmen" and "Bilderrahmen_Synology", MQTT command `frame`): JPEG pictures from the SD card or from the Synology script `zufallsbild.sh`, with caption and an optional time; a tap loads the next picture. The script and the guide for the Synology are in the folder `synology/`. Folders on the SD card can be selected; several photos or whole folders can be uploaded.
+- Preview: the flipping of the flip clock and the fading of the word clock are visible in the browser too.
 - MQTT commands (checkbox "Accept commands", off by default): status on request, display on/off, brighter/dimmer, change the time window, apply a clock set by name (see API.en.md).
 - ESP32-S3-LCD-1.28 (round, 240 × 240): retro flip clock ("Flip clock" tab, starter set "Flipuhr"). Only the time by default, the date can be added.
 

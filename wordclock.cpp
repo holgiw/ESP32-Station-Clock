@@ -528,7 +528,10 @@
         preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
         preferences.putBool(PK_WORD_AMPM, wordClockAmPm);
 
-        if (wordClockEnabled) flipClockOff(); // nur eine Anzeigeart / only one display mode
+        if (wordClockEnabled) {
+            flipClockOff(); // nur eine Anzeigeart / only one display mode
+            pictureFrameOff();
+        }
         if (!wordClockEnabled) {
             releaseFadeBuffers();
             wordClockImageChanged(); // PSRAM wieder frei / PSRAM free again

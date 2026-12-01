@@ -213,6 +213,9 @@ constexpr uint8_t LCD4_EXP_REG_DIR = 0x02, LCD4_EXP_REG_OUT = 0x03, LCD4_EXP_REG
 constexpr uint8_t LCD4_BACKLIGHT_PWM = 10;
 constexpr uint8_t LCD4_EXIO_BL_EN = 1, LCD4_EXIO_LCD_RST = 2;     // Beleuchtung an/aus, LCD-Reset
 constexpr uint8_t LCD4_EXIO_TP_RST = 0, LCD4_EXIO_SD_CS = 3;      // Touch-Reset (hier nur HIGH), SD-Chip-Select
+// D3 der SD-Karte (SDCS) liegt am CH32V003 auf Ausgang 4; low versetzt die Karte in den SPI-Modus
+// The D3 of the SD card (SDCS) is on output 4 of the CH32V003; low puts the card into SPI mode
+constexpr uint8_t LCD4_EXIO_SD_D3 = 4;
 constexpr uint8_t LCD4_EXIO_BUZZER = 6;                           // Beeper (high = an) / buzzer (high = on)
 constexpr int LCD4_PIN_SPI_SCK = 2, LCD4_PIN_SPI_SDA = 1;         // 3-Draht-SPI zum ST7701 (CS = CS_1) / 3-wire SPI to the ST7701
 
@@ -338,7 +341,7 @@ inline bool lcd4ExpanderSafeWrite(uint8_t reg, uint8_t value) {
 
 inline void lcd4BuzzerOff() {
     Wire.begin(SDA_PIN, SCL_PIN, 400000);
-    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS);
+    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     for (int tries = 0; tries < 20; tries++) {
         bool ok = lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
         ok = lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF) && ok;
@@ -361,7 +364,7 @@ inline void lcd4BuzzerOff() {
 inline volatile uint8_t lcd4BeepWrites = 0, lcd4BeepAcked = 0; // Zugriffe und davon bestaetigte (fuer /api/lcdstats) / accesses and how many were acknowledged (for /api/lcdstats)
 
 inline void lcd4Beep(uint16_t ms) {
-    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS);
+    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     const uint8_t on = outAll | (1 << LCD4_EXIO_BUZZER);
 
     // Dauer in Schritten zu 50 ms: Beeper-Bit je Schritt erneut setzen, falls ein Zugriff verloren geht oder der Expander das Register zuruecksetzt
@@ -386,7 +389,7 @@ inline void lcd4Beep(uint16_t ms) {
     // square wave, in case the buzzer is passive) instead of a steady level.
 
 inline void lcd4BeepPin(uint8_t pin, uint16_t ms, bool tone) {
-    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS);
+    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     const uint8_t on = outAll | (1 << pin);
     if (!tone) {
         for (uint16_t t = 0; t < ms; t += 50) {
@@ -452,7 +455,7 @@ inline bool lcd4ExpanderIdle() {
 
 inline void lcd4ExpanderRefresh() {
     static uint8_t next = 0;
-    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS);
+    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     lcd4LastExpanderMs = millis();
     if (next == 1) lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
     else if (next == 3) lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF);
@@ -483,7 +486,7 @@ inline void lcd4BacklightTick() {
 
 inline void lcd4PanelInit() {
     lcd4ExpanderWrite(LCD4_EXP_REG_DIR, 0xFF);      // alle Pins als Ausgang (sonst schwebt der Beeper-Pin hoch) / all pins as outputs (otherwise the buzzer pin floats high)
-    uint8_t out = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS); // LCD-Reset aktiv, Beeper aus / LCD reset active, buzzer off
+    uint8_t out = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3); // LCD-Reset aktiv, Beeper aus / LCD reset active, buzzer off
     lcd4ExpanderWrite(LCD4_EXP_REG_OUT, out);
     delay(20);
     out |= (1 << LCD4_EXIO_LCD_RST);

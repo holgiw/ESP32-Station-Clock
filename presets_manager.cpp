@@ -277,6 +277,9 @@
 #if HAS_FLIP_CLOCK
         if (flipClockEnabled) url = buildWordPresetUrl(flipClockPresetParams()); // bzw. die Flip-Uhr / or the flip clock
 #endif
+#if BOARD_WAVESHARE_S3_LCD4
+        if (pictureFrameActive()) url = buildWordPresetUrl(pictureFramePresetParams()); // bzw. der Bilderrahmen / or the picture frame
+#endif
 
         // Speichere das Preset
         // Save the preset
@@ -402,7 +405,7 @@
             uint8_t hubSize;
             bool showSecond;
             parsePresetForPreview(presets[i].url, face, handSet, hubColor, hubSize, showSecond);
-            if (presets[i].url.indexOf("wordClock=true") >= 0 || presets[i].url.indexOf("flipClock=true") >= 0) continue; // haengt an keiner Datei / depends on no file
+            if (presets[i].url.indexOf("wordClock=true") >= 0 || presets[i].url.indexOf("flipClock=true") >= 0 || presets[i].url.indexOf("pictureFrame=true") >= 0) continue; // haengt an keiner Datei / depends on no file
 
             bool matches = (!deletedFace.isEmpty() && face == deletedFace) ||
                 (!deletedHandSet.isEmpty() && handSet == deletedHandSet);
@@ -734,6 +737,8 @@
         const std::pair<const char*, String> extras[] = {
 #if BOARD_WAVESHARE_S3_LCD4
             { "Wortuhr", wordClockStarterParams() },
+            { "Bilderrahmen", pictureFrameStarterParams() },
+            { "Bilderrahmen_Synology", "pictureFrame=true&pfSource=synology" },
 #endif
             { "Flipuhr", flipClockStarterParams() } };
         for (const auto& extra : extras) {

@@ -770,6 +770,7 @@
             wordClockEnabled = false;
             saveWordClockSettings();
         }
+        if (flipClockEnabled) pictureFrameOff();
 #endif
         if (!flipClockEnabled) releaseBuffers(); // PSRAM wieder frei / PSRAM free again
         clockFrameDirty[0] = true;
@@ -893,6 +894,17 @@
         return pictureSeq;
     }
 
+    String flipClockPreviewFlaps() {
+        String list;
+        for (int o = 0; o < FLAPS; o++) {
+            if (FLIP_ORDER[o] >= flapCount()) continue;
+            const Flap& f = flaps[FLIP_ORDER[o]];
+            if (list.length()) list += ';';
+            list += String(f.x) + ',' + String(flapY(f)) + ',' + String(f.w) + ',' + String(f.h);
+        }
+        return list;
+    }
+
     String flipClockPresetParams() {
         return presetParams(currentLook());
     }
@@ -954,19 +966,25 @@
     }
 
     bool altClockActive() {
+#if BOARD_WAVESHARE_S3_LCD4
+        if (pictureFrameActive()) return true;
+#endif
         return wordClockEnabled || flipClockEnabled;
     }
 
 #if BOARD_WAVESHARE_S3_LCD4
     bool altClockQuery(const String& query) {
-        return wordClockQueryIsWord(query) || flipClockQueryIsFlip(query);
+        return wordClockQueryIsWord(query) || flipClockQueryIsFlip(query) || pictureFrameQueryIsFrame(query);
     }
 
     bool altClockMatches(const String& query) {
+        if (pictureFrameQueryIsFrame(query)) return pictureFrameMatches(query);
+        if (pictureFrameActive()) return false;
         return flipClockQueryIsFlip(query) ? flipClockMatches(query) : wordClockMatches(query);
     }
 
     bool altClockThumb(const String& query, int size, uint16_t* dest) {
+        if (pictureFrameQueryIsFrame(query)) return pictureFrameThumb(query, size, dest);
         return flipClockQueryIsFlip(query) ? flipClockThumb(query, size, dest) : wordClockThumb(query, size, dest);
     }
 #else
