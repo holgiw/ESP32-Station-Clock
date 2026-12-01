@@ -115,7 +115,7 @@
         struct Word { uint8_t row, col, len; };
 
         constexpr Word W_ES = { 0, 0, 2 }, W_IST = { 0, 3, 3 }, W_M_FUENF = { 0, 7, 4 };
-        constexpr Word W_M_ZEHN = { 1, 0, 4 }, W_ZWANZIG = { 1, 4, 7 };
+        constexpr Word W_M_ZEHN = { 1, 0, 4 };
         constexpr Word W_DREIVIERTEL = { 2, 0, 11 }, W_VIERTEL = { 2, 4, 7 };
         constexpr Word W_VOR = { 3, 0, 3 }, W_NACH = { 3, 7, 4 };
         constexpr Word W_HALB = { 4, 0, 4 };
@@ -170,11 +170,11 @@
                     light(mask, W_VIERTEL);
                     if (regional) h++; else light(mask, W_NACH);
                     break;
-                case 4:  light(mask, W_ZWANZIG); light(mask, W_NACH); break;
+                case 4:  light(mask, W_M_ZEHN); light(mask, W_VOR); light(mask, W_HALB); h++; break;
                 case 5:  light(mask, W_M_FUENF); light(mask, W_VOR); light(mask, W_HALB); h++; break;
                 case 6:  light(mask, W_HALB); h++; break;
                 case 7:  light(mask, W_M_FUENF); light(mask, W_NACH); light(mask, W_HALB); h++; break;
-                case 8:  light(mask, W_ZWANZIG); light(mask, W_VOR); h++; break;
+                case 8:  light(mask, W_M_ZEHN); light(mask, W_NACH); light(mask, W_HALB); h++; break;
                 case 9:
                     if (regional) light(mask, W_DREIVIERTEL);
                     else { light(mask, W_VIERTEL); light(mask, W_VOR); }
