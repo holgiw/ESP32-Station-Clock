@@ -18,7 +18,7 @@ uhr4 zeigt die Uhrzeit als Zifferblatt mit Zeigern auf einem TFT-Display. Die Ha
 </tr>
 <tr>
 <td align="center" valign="top"><img src="pictures/s3-480-flipclock.png" alt="Flip-Uhr mit Datum" width="220"><br><sub>S3 480 × 480 – Flip-Uhr</sub></td>
-<td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analoguhr auf rundem Display" width="220"><br><sub>S3 rund, 1,28″ – Analoguhr</sub></td>
+<td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analoguhr auf rundem Display" width="150"><br><sub>S3 rund, 1,28″ – Analoguhr</sub></td>
 </tr>
 </table>
 
@@ -242,7 +242,7 @@ uhr4 shows the time as a clock face with hands on a TFT display. The hardware is
 </tr>
 <tr>
 <td align="center" valign="top"><img src="pictures/s3-480-flipclock.png" alt="Flip clock with date" width="220"><br><sub>S3 480 × 480 – flip clock</sub></td>
-<td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analog clock on a round display" width="220"><br><sub>S3 round, 1.28″ – analog clock</sub></td>
+<td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analog clock on a round display" width="150"><br><sub>S3 round, 1.28″ – analog clock</sub></td>
 </tr>
 </table>
 
