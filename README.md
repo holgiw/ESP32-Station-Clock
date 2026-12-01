@@ -6,7 +6,7 @@ uhr4 zeigt die Uhrzeit als Zifferblatt mit Zeigern auf einem TFT-Display. Die Ha
 
 **Wortuhr (Wordclock):** Auf dem ESP32-S3-Touch-LCD-4 zeigt uhr4 die Zeit wahlweise in Worten, mit eigener Farbe, Schrift und Hintergrundbild, umschaltbar über die Uhren Sets.
 
-<img src="pictures/wortuhr.jpg" alt="uhr4 als deutsche Wortuhr auf dem ESP32-S3-Touch-LCD-4" width="340"> <img src="pictures/wordclock.jpg" alt="uhr4 als englische Wortuhr auf dem ESP32-S3-Touch-LCD-4, mit AM/PM" width="340">
+<img src="pictures/wortuhr.jpg" alt="uhr4 als deutsche Wortuhr auf dem ESP32-S3-Touch-LCD-4" width="340">
 
 **Bildschirmfotos:** ESP32-S3-Touch-LCD-4 (480 × 480) als Analoguhr, deutsche Wortuhr mit Hintergrundbild, englische Wortuhr und Flip-Uhr, rechts die runde ESP32-S3-Uhr (240 × 240).
 
@@ -220,7 +220,7 @@ uhr4 shows the time as a clock face with hands on a TFT display. The hardware is
 
 **Word clock (Wordclock):** on the ESP32-S3-Touch-LCD-4 uhr4 can show the time in words, with its own colour, font and background picture, switchable via the clock sets.
 
-<img src="pictures/wordclock.jpg" alt="uhr4 as an English word clock on the ESP32-S3-Touch-LCD-4, with AM/PM" width="340"> <img src="pictures/wortuhr.jpg" alt="uhr4 as a German word clock on the ESP32-S3-Touch-LCD-4" width="340">
+<img src="pictures/wortuhr.jpg" alt="uhr4 as a German word clock on the ESP32-S3-Touch-LCD-4" width="340">
 
 **Screenshots:** ESP32-S3-Touch-LCD-4 (480 × 480) as analog clock, German word clock with a background picture, English word clock and flip clock, on the right the round ESP32-S3 clock (240 × 240).
 
