@@ -1,13 +1,13 @@
 #pragma once
 #include "globals.h"
 
-    // Retro-Flip-Uhr (nur ESP32-S3-Touch-LCD-4, 480x480): Klappkarten fuer Stunden, Minuten und Datum statt des
+    // Retro-Flip-Uhr (ESP32-S3-Boards, 480x480 und rund 240x240): Klappkarten fuer Stunden, Minuten und Datum statt des
     // Zifferblatts
 
-    // Retro flip clock (ESP32-S3-Touch-LCD-4 only, 480x480): flap cards for hours, minutes and date instead of the
+    // Retro flip clock (ESP32-S3 boards, 480x480 and round 240x240): flap cards for hours, minutes and date instead of the
     // clock face
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
     constexpr uint16_t FLIP_ANIM_DEFAULT = 600; // Dauer des Umklappens in ms / duration of a flip in ms
     constexpr uint16_t FLIP_ANIM_MAX = 1500;
@@ -16,6 +16,7 @@
     constexpr uint32_t FLIP_BG_DEFAULT = 0x000000;
     constexpr uint8_t FLIP_HOURS_AUTO = 0;   // 12 Stunden in Englisch, 24 in Deutsch / 12 hours in English, 24 in German
     constexpr uint8_t FLIP_DATE_FMT_MAX = 32; // Zeichen des Datumsformats / characters of the date format
+    constexpr bool FLIP_DATE_DEFAULT = BOARD_WAVESHARE_S3_LCD4; // rund nur die Uhrzeit / round: time only
 
     extern bool flipClockEnabled;
     extern uint8_t flipClockHours;  // 12, 24 oder FLIP_HOURS_AUTO / 12, 24 or FLIP_HOURS_AUTO

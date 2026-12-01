@@ -4,8 +4,20 @@
 
 ## 2026-12-01
 
-- README, CHANGELOG, CONTRIBUTING und API: Die englische Fassung steht jeweils in einer eigenen Datei `*.en.md`;
+### Hinzugefügt
+- ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Ab Werk nur die Uhrzeit, das Datum ist zuschaltbar.
+
+### Geändert
+- ESP32-S3-Touch-LCD-4: Beim Zurückschalten von Wortuhr oder Flip-Uhr auf die Analoguhr stehen die Zeiger sofort auf der Uhrzeit, statt von der alten Stellung aus hinzulaufen.
+- README, CHANGELOG, CONTRIBUTING, API und die Anleitung zur ersten Inbetriebnahme: Die englische Fassung steht jeweils in einer eigenen Datei `*.en.md`;
   die Datei ohne `.en` ist die deutsche.
+
+### Behoben
+- Statusseite: „Actual Preferences“ nennt die angezeigte Uhr und bei Wortuhr oder Flip-Uhr deren Einstellungen statt Zifferblatt und Zeigersatz.
+- Flip-Uhr: Bei schneller Rocrail-Modellzeit blieben Stunde und Minuten-Zehner auf alten Werten stehen.
+- Flip-Uhr: Ohne echtes Datum (nur Rocrail-Zeit) zeigen die Datumskarten Striche statt eines falschen Datums.
+- Beim Wiederherstellen einer Sicherung der 480 × 480-Uhr auf einem anderen Board entfallen die Sets der Wortuhr, auf Boards ohne Flip-Uhr auch deren Sets.
+- Anleitung zur ersten Inbetriebnahme: Abschnitt zum Sichern der Uhren Sets und Liste der Start-Sets berichtigt.
 
 ## 2026-11-30
 

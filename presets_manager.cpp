@@ -215,7 +215,7 @@
     // Erstellt ein neues Preset basierend auf den aktuellen Einstellungen in den Preferences
     // Creates a new preset based on the current settings in the preferences
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
     // Set der Wortuhr oder Flip-Uhr mit deren Parametern params; der Rest wie bei den Sets der Analoguhr
     // Set of the word or flip clock with its parameters params; the rest as with the analog clock sets
@@ -273,6 +273,8 @@
         String url = buildPresetUrl(background, handset, stationMode, showSecondHand, smoothMinute, smoothSecond, hubSize, hubColor);
 #if BOARD_WAVESHARE_S3_LCD4
         if (wordClockEnabled) url = buildWordPresetUrl(wordClockPresetParams()); // das Set merkt sich die Wortuhr / the set remembers the word clock
+#endif
+#if HAS_FLIP_CLOCK
         if (flipClockEnabled) url = buildWordPresetUrl(flipClockPresetParams()); // bzw. die Flip-Uhr / or the flip clock
 #endif
 
@@ -724,12 +726,17 @@
             presets[freeSlot].url = url;
             changed = true;
         }
+#if HAS_FLIP_CLOCK
+
+        // Weitere Start-Sets: Wortuhr auf Schwarz (480x480) und Flip-Uhr, sofern es keins mit diesem Namen gibt
+        // Further starter sets: word clock on black (480x480) and flip clock, unless one with this name exists
+
+        const std::pair<const char*, String> extras[] = {
 #if BOARD_WAVESHARE_S3_LCD4
-
-        // Fuenftes und sechstes Start-Set: Wortuhr auf Schwarz und Flip-Uhr, sofern es keins mit diesem Namen gibt
-        // Fifth and sixth starter set: word clock on black and flip clock, unless one with this name exists
-
-        for (const auto& extra : { std::make_pair("Wortuhr", wordClockStarterParams()), std::make_pair("Flipuhr", flipClockStarterParams()) }) {
+            { "Wortuhr", wordClockStarterParams() },
+#endif
+            { "Flipuhr", flipClockStarterParams() } };
+        for (const auto& extra : extras) {
             int freeSlot = -1;
             bool exists = false;
             for (int i = 0; i < MAX_PRESETS && !exists; i++) {

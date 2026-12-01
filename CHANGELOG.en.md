@@ -4,8 +4,20 @@
 
 ## 2026-12-01
 
-- README, CHANGELOG, CONTRIBUTING and API: the English version is in a separate `*.en.md` file each; the file
+### Added
+- ESP32-S3-LCD-1.28 (round, 240 × 240): retro flip clock ("Flip clock" tab, starter set "Flipuhr"). Only the time by default, the date can be added.
+
+### Changed
+- ESP32-S3-Touch-LCD-4: when switching back from the word clock or flip clock to the analog clock, the hands are on the time right away instead of moving there from their old position.
+- README, CHANGELOG, CONTRIBUTING, API and the first start guide: the English version is in a separate `*.en.md` file each; the file
   without `.en` is the German one.
+
+### Fixed
+- Status page: "Actual Preferences" names the clock shown and, for the word clock or flip clock, lists its settings instead of clock face and hand set.
+- Flip clock: with a fast Rocrail model time the hour and the tens of the minutes kept old values.
+- Flip clock: without a real date (Rocrail time only) the date cards show dashes instead of a wrong date.
+- Restoring a backup of the 480 × 480 clock on another board leaves out the word clock sets, and on boards without the flip clock its sets too.
+- First start guide: the section on saving clock sets and the list of starter sets corrected.
 
 ## 2026-11-30
 

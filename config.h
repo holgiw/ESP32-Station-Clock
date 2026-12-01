@@ -81,6 +81,7 @@
 #endif
 #define BOARD_RGB_PANEL BOARD_WAVESHARE_S3_LCD4 // RGB-Panel am ESP32-S3 / RGB panel on the ESP32-S3
 #define BOARD_S3_ANY (BOARD_WAVESHARE_S3_GC9A01 || BOARD_RGB_PANEL)
+#define HAS_FLIP_CLOCK BOARD_S3_ANY // Flip-Uhr: beide ESP32-S3-Boards / flip clock: both ESP32-S3 boards
 
 #if defined(GC9A01) || defined(GC9D01) || defined(GC9A01_WITH_BACKLIGHT) || defined(ILI9341)
 #error "Displaytyp wird nicht mehr per #define gewaehlt - Einstellung im Zifferblatt-Tab / display type is no longer chosen via #define - setting in the clock face tab"

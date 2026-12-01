@@ -25,7 +25,6 @@
     extern uint32_t wordClockColor; // Farbe der leuchtenden Buchstaben, 0xRRGGBB / colour of the lit letters, 0xRRGGBB
     extern uint32_t wordClockBg;    // Hintergrundfarbe, 0xRRGGBB / background colour, 0xRRGGBB
     extern bool wordClockUseImage;  // Bild statt Hintergrundfarbe / picture instead of the background colour
-    extern bool wordClockAdult;     // alle Benutzer 18 oder aelter: Gimmick erlaubt / all users 18 or older: gimmick allowed
     extern bool wordClockAmPm;      // nur englisch: AM/PM anzeigen, ab Werk aus / English only: show AM/PM, off by default
 
     const char* wordClockFontName(uint8_t index);
@@ -56,5 +55,9 @@
 
     bool renderWordClockFrame(uint8_t displayNum, uint8_t rotation, const struct tm& t, bool noTimeYet,
                               bool forceRender, bool& firstRunRef);
+
+#else
+
+    constexpr bool wordClockEnabled = false; // Wortuhr nur auf dem 480x480-Board / word clock on the 480x480 board only
 
 #endif

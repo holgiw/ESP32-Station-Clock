@@ -17,6 +17,8 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
     static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "wortuhr", "flipuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
+#elif HAS_FLIP_CLOCK
+    static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "flipuhr", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #else
     static const char* const SETTINGS_TAB_KEYS[] = { "wlan", "zifferblatt", "tft", "helligkeit", "zeit", "rocrail", "status", "log" };
 #endif
@@ -31,6 +33,8 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
     static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Analog clock", "Word clock", "Flip clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
+#elif HAS_FLIP_CLOCK
+    static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "Flip clock", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #else
     static const char* const SETTINGS_TAB_LABELS[] = { "WiFi Settings", "Clock Setup", "TFT", "Brightness", "NTP&nbsp;Timezone", "Rocrail", "Status", "Log" };
 #endif
@@ -38,7 +42,7 @@
     static const size_t SETTINGS_TAB_COUNT = sizeof(SETTINGS_TAB_KEYS) / sizeof(SETTINGS_TAB_KEYS[0]);
 
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
     // Miniatur eines Wortuhr- oder Flip-Uhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
     // Thumbnail of a word or flip clock set as 16 bit BMP (RGB565, 100 x 100)
@@ -989,7 +993,10 @@
         sig += "|" + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? 1 : 0);
 #if BOARD_WAVESHARE_S3_LCD4
         if (wordClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(wordClockPictureSeq()); // Wortuhr: Rotation und Bildzaehler / word clock: rotation and picture counter
-        if (flipClockEnabled) sig += "|w" + String(tftRotation1) + "." + String(flipClockPictureSeq()) + "f"; // Flip-Uhr ebenso / flip clock likewise
+#endif
+#if HAS_FLIP_CLOCK
+        // Gedreht wird die Vorschau nur bei Software-Drehung / the preview is turned with software rotation only
+        if (flipClockEnabled) sig += "|w" + String(gc9d01SwRotation ? tftRotation1 : 0) + "." + String(flipClockPictureSeq()) + "f";
 #endif
         if (TFT_HEIGHT <= CLOCK_HEIGHT) sig += "|" + String(infoOverlayRevision); // Uhrzeit/Datum/Wochentag auf dem Zifferblatt / time/date/weekday on the clock face
         return sig;
@@ -1816,7 +1823,7 @@
         const int q = p.url.indexOf('?');
         if (q < 0) return false;
         const String query = p.url.substring(q + 1);
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
         if (altClockQuery(query)) return altClockMatches(query);
         if (altClockActive()) return false;
 #endif
@@ -2025,6 +2032,8 @@
             wordClockEnabled = false;
             saveWordClockSettings();
         }
+#endif
+#if HAS_FLIP_CLOCK
         if (modeHasArg("flipClock") || modeHasArg("flipHours") || modeHasArg("flipDate") || modeHasArg("flipDateFmt") || modeHasArg("flipAnim") ||
             modeHasArg("flipDigit") || modeHasArg("flipCard") || modeHasArg("flipBg")) {
             auto on = [](const String& v) { return v == "1" || v.equalsIgnoreCase("true"); };
@@ -2117,6 +2126,8 @@
             const String query = presets[i].url.substring(q + 1);
 #if BOARD_WAVESHARE_S3_LCD4
             if (wordClockQueryIsWord(query)) return wordClockEnabled;
+#endif
+#if HAS_FLIP_CLOCK
             if (flipClockQueryIsFlip(query)) return flipClockEnabled;
             if (altClockActive()) return false;
 #endif
@@ -2186,7 +2197,7 @@
     }
 
     bool presetPickWord(int pos, String& query) {
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
         const std::vector<int> order = sortedPresetIndices();
         if (pos < 0 || pos >= (int)order.size()) return false;
         const String& url = presets[order[pos]].url;
@@ -2460,17 +2471,52 @@
    
 
         chunk += "<li><b>timezone</b>: " + preferences.getString(PK_TIMEZONE, TIMEZONE_DEFAULT) + "</li>";
-        chunk += "<li><b>background</b>: " + preferences.getString(PK_BACKGROUND, "/faces/default") + "</li>";
-        chunk += "<li><b>handset</b>: " + preferences.getString(PK_HANDSET, "") + "</li>";
 
-        // getLong() wie beim Schreiben (putLong()) - getUInt() lieferte wegen des NVS-Typs
-        // stillschweigend den Default. Gespeichert ist RGB888.
+        // Angezeigte Uhr; darunter nur die Einstellungen, die fuer sie gelten
+        // The clock shown; below only the settings which apply to it
 
-        // getLong() as when writing (putLong()) - getUInt() would silently return the default due to the
-        // NVS type. Stored is RGB888.
+        bool analog = true;
+#if HAS_FLIP_CLOCK
+        analog = !altClockActive();
+        auto rgb = [](uint32_t c) {
+            char hex[8];
+            snprintf(hex, sizeof(hex), "#%06lX", (unsigned long)c);
+            return String(hex);
+        };
+        chunk += "<li><b>clock</b>: " + String(wordClockEnabled ? "word clock" : (flipClockEnabled ? "flip clock" : "analog clock")) + "</li>";
+#if BOARD_WAVESHARE_S3_LCD4
+        if (wordClockEnabled) {
+            if (currentLanguage == "de") chunk += "<li><b>wordStyle</b>: " + String(wordClockStyle == 0 ? "Viertel nach / Viertel vor" : "Viertel / Dreiviertel") + "</li>";
+            else chunk += "<li><b>wordAmPm</b>: " + String(wordClockAmPm ? "true" : "false") + "</li>";
+            chunk += "<li><b>wordFont</b>: " + String(wordClockFontName(wordClockFont)) + "</li>";
+            chunk += "<li><b>wordColor</b>: " + rgb(wordClockColor) + "</li>";
+            chunk += "<li><b>wordBackground</b>: " + (wordClockUseImage && LittleFS.exists(WORD_BG_PATH) ? String(WORD_BG_PATH) : rgb(wordClockBg)) + "</li>";
+            chunk += "<li><b>wordDim</b>: " + String(wordClockDim) + " %</li>";
+            chunk += "<li><b>wordFade</b>: " + String(wordClockFade) + " ms</li>";
+        }
+#endif
+        if (flipClockEnabled) {
+            chunk += "<li><b>flipHours</b>: " + (flipClockHours == FLIP_HOURS_AUTO ? String("auto") : String(flipClockHours)) + "</li>";
+            chunk += "<li><b>flipDate</b>: " + String(flipClockDate ? "true" : "false") + "</li>";
+            if (flipClockDate) chunk += "<li><b>flipDateFormat</b>: " + escapeHtmlText(flipDateFormat.length() ? flipDateFormat : String(flipDateFormatDefault())) + "</li>";
+            chunk += "<li><b>flipColors</b>: digits " + rgb(flipDigitColor) + ", cards " + rgb(flipCardColor) + ", background " + rgb(flipBgColor) + "</li>";
+            chunk += "<li><b>flipDuration</b>: " + String(flipClockAnim) + " ms</li>";
+        }
+#endif
 
-        chunk += "<li><b>centerColor (RGB888)</b>: " + String(preferences.getLong(PK_CENTER_COLOR, 0xEC0016), HEX) + "</li>";
-        chunk += "<li><b>centerSize</b>: " + String(preferences.getUInt(PK_CENTER_SIZE, 6)) + "</li>";
+        if (analog) {
+            chunk += "<li><b>background</b>: " + preferences.getString(PK_BACKGROUND, "/faces/default") + "</li>";
+            chunk += "<li><b>handset</b>: " + preferences.getString(PK_HANDSET, "") + "</li>";
+
+            // getLong() wie beim Schreiben (putLong()) - getUInt() lieferte wegen des NVS-Typs
+            // stillschweigend den Default. Gespeichert ist RGB888.
+
+            // getLong() as when writing (putLong()) - getUInt() would silently return the default due to the
+            // NVS type. Stored is RGB888.
+
+            chunk += "<li><b>centerColor (RGB888)</b>: " + String(preferences.getLong(PK_CENTER_COLOR, 0xEC0016), HEX) + "</li>";
+            chunk += "<li><b>centerSize</b>: " + String(preferences.getUInt(PK_CENTER_SIZE, 6)) + "</li>";
+        }
 
         uint8_t rotation = preferences.getUChar(PK_TFT_ROTATION1, TFT_ROTATION1_DEFAULT);
         chunk += "<li><b>tftRotation1</b>: " + rotationLabelHtml(rotation) + (autoRotation ? " (auto)" : "") + "</li>";
@@ -2507,11 +2553,13 @@
         // Booleans als Text
         // Booleans as text
     
-        bool stationModeStatus = preferences.getBool(PK_STATION_MODE, true);
-        chunk += "<li><b>stationMode</b>: " + String(stationModeStatus ? "true" : "false") + "</li>";
-        chunk += "<li><b>smoothSecond</b>: " + String(getSmoothSecondPref(stationModeStatus) ? "true" : "false") + "</li>";
-        chunk += "<li><b>showSecondhand</b>: " + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? "true" : "false") + "</li>";
-        chunk += "<li><b>smoothMinute</b>: " + String(preferences.getBool(PK_SMOOTH_MINUTE, false) ? "true" : "false") + "</li>";
+        if (analog) {
+            const bool stationModeStatus = preferences.getBool(PK_STATION_MODE, true);
+            chunk += "<li><b>stationMode</b>: " + String(stationModeStatus ? "true" : "false") + "</li>";
+            chunk += "<li><b>smoothSecond</b>: " + String(getSmoothSecondPref(stationModeStatus) ? "true" : "false") + "</li>";
+            chunk += "<li><b>showSecondhand</b>: " + String(preferences.getBool(PK_SHOW_SECOND_HAND, true) ? "true" : "false") + "</li>";
+            chunk += "<li><b>smoothMinute</b>: " + String(preferences.getBool(PK_SMOOTH_MINUTE, false) ? "true" : "false") + "</li>";
+        }
 
         chunk += "<li><b>minBrightness</b>: " + String(preferences.getUChar(PK_MIN_BRIGHTNESS, 75)) + "</li>";
         chunk += "<li><b>useBacklight</b>: " + String(preferences.getBool(PK_USE_BACKLIGHT, BACKLIGHT_DEFAULT) ? "true" : "false") + "</li>";
@@ -3332,7 +3380,7 @@
         // Anzeigeeinstellungen speichern
         // Save display settings
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
         // Tab Flip-Uhr speichern
         // Save the flip clock tab
@@ -3360,6 +3408,9 @@
             saveFlipClockSettings();
             redirectTo("/?tab=flipuhr&msg=Settings%20saved");
             });
+
+#endif
+#if BOARD_WAVESHARE_S3_LCD4
 
         // Tab Wortuhr speichern; mit removeImage nur das Hintergrundbild loeschen
         // Save the word clock tab; with removeImage only delete the background picture
@@ -3389,7 +3440,6 @@
             wordClockColor = color("wordColor", wordClockColor);
             wordClockBg = color("wordBg", wordClockBg);
             wordClockUseImage = webserver.hasArg("wordImage");
-            if (webserver.hasArg("wordAdultShown")) wordClockAdult = webserver.hasArg("wordAdult"); // nur in der deutschen Oberflaeche / German interface only
             if (webserver.hasArg("wordAmPmShown")) wordClockAmPm = webserver.hasArg("wordAmPm"); // nur in der englischen Oberflaeche / English interface only
             saveWordClockSettings();
             redirectTo("/?tab=wortuhr&msg=Settings%20saved");
@@ -3538,16 +3588,18 @@
             preferences.putBool(PK_SMOOTH_MINUTE, smoothMinute);
             preferences.putBool(PK_SMOOTH_SECOND, smoothSecond);
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
             // Haken Analoguhr: Wortuhr und Flip-Uhr abschalten (ohne Haken bleibt die Anzeigeart)
             // Analog clock checkbox: switch word and flip clock off (unticked the display mode stays)
 
             if (webserver.hasArg("analogClock")) {
+#if BOARD_WAVESHARE_S3_LCD4
                 if (wordClockEnabled) {
                     wordClockEnabled = false;
                     saveWordClockSettings();
                 }
+#endif
                 flipClockOff();
             }
 #endif
@@ -4593,7 +4645,7 @@
 
             String previewSig = currentPreviewSignature();
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
             // Wortuhr oder Flip-Uhr: das Bild der Uhr zeigen und nach jedem neuen Bild nachladen, aufrecht gedreht
             // Word or flip clock: show the picture of the clock and reload it after every new one, turned upright
@@ -4604,14 +4656,14 @@
                 chunk += "<input type='range' id='previewSizeSlider' min='" + String(PREVIEW_SIZE_MIN) + "' max='" + String(PREVIEW_SIZE_MAX) + "' step='10' value='" + String(previewSize) + "' style='width:200px;'>";
                 chunk += "<span id='previewSizeValue'>" + String(previewSize) + "</span>&nbsp;px";
                 chunk += "</div>";
-                chunk += "<canvas id='wordPreview' width='480' height='480' style='display:block;margin:20px auto;width:" + String(previewSize) +
-                         "px;max-width:100%;border:3px solid #333;background:#000;'></canvas>";
+                chunk += "<canvas id='wordPreview' width='" + String(CLOCK_WIDTH) + "' height='" + String(CLOCK_WIDTH) + "' style='display:block;margin:20px auto;width:" + String(previewSize) +
+                         "px;max-width:100%;border:3px solid #333;background:#000;" + (BOARD_RGB_PANEL ? "" : "border-radius:50%;") + "'></canvas>";
                 chunk += "<script>(function(){var cv=document.getElementById('wordPreview'),ctx=cv.getContext('2d');";
                 chunk += "var sl=document.getElementById('previewSizeSlider'),out=document.getElementById('previewSizeValue');";
                 chunk += "var sig='" + escapeForJsStringLiteral(previewSig, '\'') + "';";
                 chunk += "function turn(){var m=sig.match(/\\|w(\\d)\\./);cv.style.transform='rotate('+(m?-90*(m[1]&3):0)+'deg)';}";
                 chunk += "function load(){fetch('/api/wordimg',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.arrayBuffer();}).then(function(ab){";
-                chunk += "var b=new Uint8Array(ab);if(b.length<460800)return;var id=ctx.createImageData(480,480);for(var i=0;i<230400;i++){var v=(b[2*i]<<8)|b[2*i+1];";
+                chunk += "var b=new Uint8Array(ab),n=cv.width;if(b.length<2*n*n)return;var id=ctx.createImageData(n,n);for(var i=0;i<n*n;i++){var v=(b[2*i]<<8)|b[2*i+1];";
                 chunk += "id.data[4*i]=(v>>11)*255/31;id.data[4*i+1]=((v>>5)&63)*255/63;id.data[4*i+2]=(v&31)*255/31;id.data[4*i+3]=255;}";
                 chunk += "ctx.putImageData(id,0,0);}).catch(function(){});}";
                 chunk += "function poll(){fetch('/api/currentTime',{cache:'no-store'}).then(function(r){return r.json();}).then(function(t){";
@@ -5378,10 +5430,14 @@
 #endif
 
         webserver.on("/currentpreview", HTTP_GET, []() {
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
             if (altClockActive()) {
                 webserver.sendHeader("Cache-Control", "no-store");
+#if BOARD_WAVESHARE_S3_LCD4
                 sendWordThumbBmp(flipClockEnabled ? flipClockPresetParams() : wordClockPresetParams());
+#else
+                sendWordThumbBmp(flipClockPresetParams());
+#endif
                 return;
             }
 #endif
@@ -5421,7 +5477,7 @@
                 webserver.send(404, "text/plain", "preset not found");
                 return;
             }
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
             {
                 const int q = presets[index].url.indexOf('?');
                 const String query = q < 0 ? String("") : presets[index].url.substring(q + 1);
@@ -6165,9 +6221,9 @@
             chunk += "<form action='/applydisplaysettings' method='POST'>";
             chunk += "<div class='card'>";
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
             // Gesetzt, solange weder Wortuhr noch Flip-Uhr laeuft / ticked while neither word nor flip clock is shown
-            chunk += checkboxRow("analogClock", !altClockActive(), translate("Analog clock"), translate("Shows the clock face with hands; ticking it switches word clock and flip clock off"));
+            chunk += checkboxRow("analogClock", !altClockActive(), translate("Analog clock"), translate(BOARD_WAVESHARE_S3_LCD4 ? "Shows the clock face with hands; ticking it switches word clock and flip clock off" : "Shows the clock face with hands; ticking it switches the flip clock off"));
             chunk += "<hr>";
 #endif
 
@@ -6257,9 +6313,6 @@
                     chunk += String("<option value='0'") + (wordClockStyle == 0 ? " selected" : "") + ">Viertel nach / Viertel vor</option>";
                     chunk += String("<option value='1'") + (wordClockStyle == 1 ? " selected" : "") + ">Viertel / Dreiviertel</option>";
                     chunk += "</select></div>";
-                    chunk += "<input type='hidden' name='wordAdultShown' value='1'>";
-                    chunk += String("<div style='display:flex;align-items:center;gap:6px;white-space:nowrap;'><input type='checkbox' name='wordAdult' value='1' ") +
-                             (wordClockAdult ? "checked" : "") + " style='width:auto;margin:0;'>" + translate("All users are 18 or older") + "</div><br>"; // bewusst ohne Hinweis / deliberately without a hint
                 }
                 else { // AM/PM gibt es nur im Englischen / AM/PM exists only in English
                     chunk += "<input type='hidden' name='wordAmPmShown' value='1'>";
@@ -6328,6 +6381,9 @@
 
             webserver.sendContent(chunk);
             chunk = "";
+
+#endif
+#if HAS_FLIP_CLOCK
 
             // Panel Flip-Uhr: Anzeige, Zeitformat, Farben und Umklappen
             // Flip clock panel: display, time format, colours and flipping
@@ -8213,18 +8269,22 @@
         // Das zuletzt gezeichnete Bild (backgroundSprite, mit Zeigern), RGB565 big-endian, CLOCK_WIDTH x CLOCK_HEIGHT.
         // The last drawn frame (backgroundSprite, with hands), RGB565 big-endian, CLOCK_WIDTH x CLOCK_HEIGHT.
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
-        // Bild der Wortuhr bzw. Flip-Uhr fuer die Vorschau, 480 x 480 RGB565 big-endian in der Lage des Panels
-        // Picture of the word or flip clock for the preview, 480 x 480 RGB565 big-endian in panel orientation
+        // Bild der Wortuhr bzw. Flip-Uhr fuer die Vorschau, CLOCK_WIDTH im Quadrat, RGB565 big-endian in der Lage des Panels
+        // Picture of the word or flip clock for the preview, CLOCK_WIDTH squared, RGB565 big-endian in panel orientation
 
         webserver.on("/api/wordimg", HTTP_GET, []() {
+#if BOARD_WAVESHARE_S3_LCD4
             const uint8_t* buf = (const uint8_t*)(flipClockEnabled ? (const uint16_t*)backgroundSprite.getBuffer() : wordClockPicture());
+#else
+            const uint8_t* buf = (const uint8_t*)backgroundSprite.getBuffer();
+#endif
             if (!altClockActive() || !buf) {
                 webserver.send(404, "text/plain", "no word clock picture");
                 return;
             }
-            const size_t total = (size_t)480 * 480 * 2;
+            const size_t total = (size_t)CLOCK_WIDTH * CLOCK_WIDTH * 2;
             webserver.setContentLength(total);
             webserver.send(200, "application/octet-stream", "");
             for (size_t off = 0; off < total; off += 4096) {

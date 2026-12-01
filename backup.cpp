@@ -1044,6 +1044,12 @@
             String n = preferences.getString(pkPresetName(i).c_str(), "");
             if (n.isEmpty()) continue;
             String u = preferences.getString(pkPresetUrl(i).c_str(), "");
+#if !BOARD_WAVESHARE_S3_LCD4
+            if (u.indexOf("wordClock=true") >= 0) continue; // Wortuhr nur auf dem 480x480-Board / word clock on the 480x480 board only
+#endif
+#if !HAS_FLIP_CLOCK
+            if (u.indexOf("flipClock=true") >= 0) continue; // Flip-Uhr nur auf ESP32-S3 / flip clock on the ESP32-S3 only
+#endif
             auto same = std::find(keptNames.begin(), keptNames.end(), n);
             if (same != keptNames.end()) {
                 keptUrls[same - keptNames.begin()] = u;

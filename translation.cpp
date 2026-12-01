@@ -311,7 +311,7 @@
         { "Enable Logging", "Logging aktivieren" },
         { "Onboard LED", "Onboard-LED" },
         { "Touch control", "Touch-Bedienung" },
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
         { "Word clock", "Wortuhr" },
         { "Shows the time in words instead of the clock face. Clock sets switch between both", "Zeigt die Uhrzeit in Worten statt als Zifferblatt. Uhren Sets wechseln zwischen beidem" },
         { "Intensity of the dark letters", "Intensit&auml;t der dunklen Buchstaben" },
@@ -330,7 +330,7 @@
         { "Uploading picture", "Bild wird hochgeladen" },
         { "Remove picture", "Bild entfernen" },
         { "Shows the clock face with hands; ticking it switches word clock and flip clock off", "Zeigt das Zifferblatt mit Zeigern; mit dem Haken werden Wortuhr und Flip-Uhr abgeschaltet" },
-        { "All users are 18 or older", "Alle Benutzer sind 18 oder &auml;lter" },
+        { "Shows the clock face with hands; ticking it switches the flip clock off", "Zeigt das Zifferblatt mit Zeigern; mit dem Haken wird die Flip-Uhr abgeschaltet" },
         { "Flip clock", "Flip-Uhr" },
         { "Shows a retro flip clock instead of the clock face. Clock sets switch between them", "Zeigt eine Retro-Klappzahlenuhr statt des Zifferblatts. Uhren Sets wechseln dazwischen" },
         { "Time format", "Zeitformat" },

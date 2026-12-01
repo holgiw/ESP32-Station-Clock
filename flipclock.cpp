@@ -1,11 +1,11 @@
 #include "uhr4.h"
 
-#if BOARD_WAVESHARE_S3_LCD4
+#if HAS_FLIP_CLOCK
 
     bool flipClockEnabled = false;
     uint8_t flipClockHours = FLIP_HOURS_AUTO;
     String flipDateFormat;
-    bool flipClockDate = true;
+    bool flipClockDate = FLIP_DATE_DEFAULT;
     uint16_t flipClockAnim = FLIP_ANIM_DEFAULT;
     uint32_t flipDigitColor = FLIP_DIGIT_DEFAULT;
     uint32_t flipCardColor = FLIP_CARD_DEFAULT;
@@ -13,17 +13,46 @@
 
     namespace {
 
+#if BOARD_WAVESHARE_S3_LCD4
         constexpr int SIZE = 480;
         constexpr int BIG_W = 214, BIG_H = 260, BIG_X0 = 8, BIG_X1 = 258; // dazwischen der Doppelpunkt / the colon in between
-        constexpr int HALF_W = BIG_W / 2; // je Ziffer eine Klappe / one flap per digit
         constexpr int SMALL_H = 62, SMALL_Y = 368;
+        constexpr int BIG_Y_DATE = 74, BIG_Y_ALONE = 110; // mit bzw. ohne Datum / with or without the date
         constexpr int DIGIT_W = 92, DIGIT_H = 170, DIGIT_GAP = 8;
         constexpr float STROKE_R = 10.0f; // halbe Strichbreite der Ziffern / half stroke width of the digits
+        constexpr int BIG_RADIUS = 18, SMALL_RADIUS = 10;
+        constexpr int BIG_PIN = 7, BIG_PIN_H = 16, SMALL_PIN = 4, SMALL_PIN_H = 8; // Lagerzapfen / hinge pins
+        constexpr int GROOVE = 2; // halbe Breite der Fugen / half width of the grooves
+        constexpr int LABEL_X = 16, LABEL_Y = 14;
+        constexpr int COLON_R = 8, COLON_DY = 44;
+        constexpr int DATE_GAP = 10, DATE_MIN_W = 70, DATE_MAX_W = 464, DATE_PAD = 44, DATE_PAD_TIGHT = 16;
+        const lgfx::IFont* const LABEL_FONT = &fonts::FreeSansBold12pt7b;
+        const lgfx::IFont* const DATE_FONTS[] = { &fonts::FreeSansBold18pt7b, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b };
+#else
+
+        // Rundes 240er Display: die Ecken der Karten muessen im Kreis bleiben
+        // Round 240 display: the corners of the cards have to stay inside the circle
+
+        constexpr int SIZE = 240;
+        constexpr int BIG_W = 96, BIG_H = 112, BIG_X0 = 17, BIG_X1 = 127;
+        constexpr int SMALL_H = 30, SMALL_Y = 172;
+        constexpr int BIG_Y_DATE = 52, BIG_Y_ALONE = 64;
+        constexpr int DIGIT_W = 40, DIGIT_H = 72, DIGIT_GAP = 4;
+        constexpr float STROKE_R = 4.5f;
+        constexpr int BIG_RADIUS = 9, SMALL_RADIUS = 5;
+        constexpr int BIG_PIN = 4, BIG_PIN_H = 7, SMALL_PIN = 2, SMALL_PIN_H = 4;
+        constexpr int GROOVE = 1;
+        constexpr int LABEL_X = 6, LABEL_Y = 5;
+        constexpr int COLON_R = 4, COLON_DY = 19;
+        constexpr int DATE_GAP = 5, DATE_MIN_W = 35, DATE_MAX_W = 172, DATE_PAD = 20, DATE_PAD_TIGHT = 8;
+        const lgfx::IFont* const LABEL_FONT = &fonts::FreeSansBold9pt7b;
+        const lgfx::IFont* const DATE_FONTS[] = { &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b, &fonts::Font2 };
+#endif
+        constexpr int HALF_W = BIG_W / 2; // je Ziffer eine Klappe / one flap per digit
         constexpr int GLYPH_DASH = 10, GLYPHS = 11;
         constexpr uint32_t STEP_MS = 30;
         constexpr int LABEL_ALPHA = 125; // Deckung von AM/PM / opacity of AM/PM
-        constexpr int DATE_CARDS = 4, DATE_GAP = 10, DATE_MIN_W = 70, DATE_MAX_W = 464;
-        const lgfx::IFont* const DATE_FONTS[] = { &fonts::FreeSansBold18pt7b, &fonts::FreeSansBold12pt7b, &fonts::FreeSansBold9pt7b };
+        constexpr int DATE_CARDS = 4;
 
         struct FlipLook {
             uint8_t hours;
@@ -245,7 +274,7 @@
         // One card: content "12" (digits, "--" without time) with an optional "AM"/"PM", or the text of the date cards
 
         void buildFace(uint16_t* dst, int w, int h, const String& value, bool big, uint8_t font = 0) {
-            const int radius = big ? 18 : 10, half = h / 2;
+            const int radius = big ? BIG_RADIUS : SMALL_RADIUS, half = h / 2;
             const Rgb bg = rgbOf(look.bg);
 
             // Text (Datum, AM/PM) als Deckungsbild / text (date, AM/PM) as a coverage image
@@ -261,9 +290,9 @@
                     text.fillScreen(TFT_BLACK);
                     text.setTextColor(0xFFFF);
                     if (big) {
-                        text.setFont(&fonts::FreeSansBold12pt7b);
+                        text.setFont(LABEL_FONT);
                         text.setTextDatum(lgfx::top_left);
-                        text.drawString(label, 16, 14);
+                        text.drawString(label, LABEL_X, LABEL_Y);
                     }
                     else {
                         text.setFont(DATE_FONTS[font]);
@@ -297,12 +326,12 @@
                     if (a) px = mixRgb(px, digit, a);
 
                     // Trennfuge und Lagerzapfen an den Seiten / split gap and the hinge pins at the sides
-                    const int pin = big ? 7 : 4, pinH = big ? 16 : 8;
-                    if (y >= half - (big ? 2 : 1) && y <= half + 1) px = rgbOf(look.card, 60);
+                    const int pin = big ? BIG_PIN : SMALL_PIN, pinH = big ? BIG_PIN_H : SMALL_PIN_H;
+                    if (y >= half - (big ? GROOVE : 1) && y <= half + (big ? GROOVE - 1 : 1)) px = rgbOf(look.card, 60);
 
                     // Angedeutete Fuge zwischen den beiden Ziffern / hinted groove between the two digits
 
-                    if (big && x >= w / 2 - 2 && x <= w / 2 + 1) px = rgbOf(look.card, 60);
+                    if (big && x >= w / 2 - GROOVE && x < w / 2 + GROOVE) px = rgbOf(look.card, 60);
 
                     if ((x < pin || x >= w - pin) && y >= half - pinH && y < half + pinH) {
                         const int edge = x < pin ? x : w - 1 - x;
@@ -430,7 +459,7 @@
             int width[DATE_CARDS] = {}, total = 0;
             for (int attempt = 0; attempt < 6; attempt++) {
                 out.font = attempt / 2;
-                const int pad = attempt & 1 ? 16 : 44;
+                const int pad = attempt & 1 ? DATE_PAD_TIGHT : DATE_PAD;
                 measure.setFont(DATE_FONTS[out.font]);
                 total = 0;
                 for (int n = 0; n < out.count; n++) {
@@ -481,7 +510,7 @@
 
         int flapY(const Flap& f) {
             if (f.side < 0) return SMALL_Y;
-            return look.date ? 74 : 110;
+            return look.date ? BIG_Y_DATE : BIG_Y_ALONE;
         }
 
         int flapCount() {
@@ -513,7 +542,8 @@
             snprintf(buf, sizeof(buf), "%02d", t.tm_min);
             v[2] = String(buf[0]);
             v[3] = String(buf[1]);
-            for (int n = 0; n < cards; n++) v[DIGIT_FLAPS + n] = expandPart(parts[n], date);
+            // Ohne echtes Datum (nur Rocrail-Zeit) Striche / without a real date (Rocrail time only) dashes
+            for (int n = 0; n < cards; n++) v[DIGIT_FLAPS + n] = date.tm_year >= 100 ? expandPart(parts[n], date) : String("--");
         }
 
         bool buffersReady() {
@@ -653,8 +683,8 @@
         void drawColon(LGFX_Sprite& s) {
             const uint16_t colour = setPixelBrightness(flipRgb(look.digit));
             const int middle = flapY(flaps[0]) + BIG_H / 2;
-            s.fillSmoothCircle(SIZE / 2, middle - 44, 8, colour);
-            s.fillSmoothCircle(SIZE / 2, middle + 44, 8, colour);
+            s.fillSmoothCircle(SIZE / 2, middle - COLON_DY, COLON_R, colour);
+            s.fillSmoothCircle(SIZE / 2, middle + COLON_DY, COLON_R, colour);
         }
 
         // Alle Karten mit ihren Werten aufrecht in ein Bild zeichnen (Miniatur)
@@ -716,7 +746,7 @@
         flipClockEnabled = preferences.getBool(PK_FLIP_CLOCK, false);
         flipClockHours = cleanHours(preferences.getUChar(PK_FLIP_HOURS, FLIP_HOURS_AUTO));
         flipDateFormat = preferences.isKey(PK_FLIP_DATE_FMT) ? cleanFlipDateFormat(preferences.getString(PK_FLIP_DATE_FMT, "")) : String("");
-        flipClockDate = preferences.getBool(PK_FLIP_DATE, true);
+        flipClockDate = preferences.getBool(PK_FLIP_DATE, FLIP_DATE_DEFAULT);
         flipClockAnim = min(preferences.getUShort(PK_FLIP_ANIM, FLIP_ANIM_DEFAULT), FLIP_ANIM_MAX);
         flipDigitColor = preferences.getUInt(PK_FLIP_DIGIT, FLIP_DIGIT_DEFAULT) & 0xFFFFFF;
         flipCardColor = preferences.getUInt(PK_FLIP_CARD, FLIP_CARD_DEFAULT) & 0xFFFFFF;
@@ -735,10 +765,12 @@
         preferences.putUInt(PK_FLIP_DIGIT, flipDigitColor);
         preferences.putUInt(PK_FLIP_CARD, flipCardColor);
         preferences.putUInt(PK_FLIP_BG, flipBgColor);
+#if BOARD_WAVESHARE_S3_LCD4
         if (flipClockEnabled && wordClockEnabled) {
             wordClockEnabled = false;
             saveWordClockSettings();
         }
+#endif
         if (!flipClockEnabled) releaseBuffers(); // PSRAM wieder frei / PSRAM free again
         clockFrameDirty[0] = true;
     }
@@ -795,24 +827,39 @@
             return true;
         }
 
+        // Aendert sich etwas, bevor die vorigen Klappen fertig sind (schnelle Rocrail-Zeit), wechseln alle sofort -
+        // sonst kaemen die hinteren der Reihe nie dran und zeigten alte Werte
+
+        // If something changes before the flaps before are done (fast Rocrail time), all change at once - otherwise
+        // the later ones in the order would never get their turn and keep old values
+
+        bool changed = false, unfinished = false;
+        for (int n = 0; n < flapCount(); n++) {
+            changed = changed || flaps[n].value != values[n];
+            unfinished = unfinished || flaps[n].animating || flaps[n].pending;
+        }
+        const bool behind = changed && unfinished;
+
         // Geaenderte Klappen vormerken (ohne Dauer: sofort wechseln)
         // Mark changed flaps (without a duration: change at once)
 
         bool sent = false;
         for (int n = 0; n < flapCount(); n++) {
             Flap& f = flaps[n];
-            if (f.value == values[n]) continue;
-            if (f.animating) { // laufendes Umklappen abschliessen / finish a running flip
+            const bool differs = f.value != values[n];
+            if (f.animating ? (differs || behind) : (f.pending && behind)) { // abschliessen / finish
                 std::swap(f.face, f.next);
-                f.animating = false;
+                f.animating = f.pending = false;
                 tft.startWrite();
                 sendCard(displayNum, rotation, f, f.face);
                 tft.endWrite();
+                pictureSeq++;
                 sent = true;
             }
+            if (!differs) continue;
             f.value = values[n];
             buildFlap(f.next, f, f.value, cardTmp);
-            if (look.anim > 0) {
+            if (look.anim > 0 && !behind) {
                 f.pending = true;
             }
             else {
@@ -851,7 +898,7 @@
     }
 
     String flipClockStarterParams() {
-        return presetParams({ FLIP_HOURS_AUTO, true, FLIP_ANIM_DEFAULT, FLIP_DIGIT_DEFAULT, FLIP_CARD_DEFAULT, FLIP_BG_DEFAULT, "" });
+        return presetParams({ FLIP_HOURS_AUTO, FLIP_DATE_DEFAULT, FLIP_ANIM_DEFAULT, FLIP_DIGIT_DEFAULT, FLIP_CARD_DEFAULT, FLIP_BG_DEFAULT, "" });
     }
 
     bool flipClockQueryIsFlip(const String& query) {
@@ -910,6 +957,7 @@
         return wordClockEnabled || flipClockEnabled;
     }
 
+#if BOARD_WAVESHARE_S3_LCD4
     bool altClockQuery(const String& query) {
         return wordClockQueryIsWord(query) || flipClockQueryIsFlip(query);
     }
@@ -921,5 +969,18 @@
     bool altClockThumb(const String& query, int size, uint16_t* dest) {
         return flipClockQueryIsFlip(query) ? flipClockThumb(query, size, dest) : wordClockThumb(query, size, dest);
     }
+#else
+    bool altClockQuery(const String& query) {
+        return flipClockQueryIsFlip(query);
+    }
+
+    bool altClockMatches(const String& query) {
+        return flipClockMatches(query);
+    }
+
+    bool altClockThumb(const String& query, int size, uint16_t* dest) {
+        return flipClockThumb(query, size, dest);
+    }
+#endif
 
 #endif

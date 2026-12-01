@@ -3237,10 +3237,28 @@
             forceRender = true;
         }
 
+        // Wort- oder Flip-Uhr: die Zeiger werden nicht gezeichnet. Beim Zurueckschalten stehen sie gleich auf der
+        // Uhrzeit, statt von der alten Stellung aus hinzufahren.
+
+        // Word or flip clock: the hands are not drawn. When switching back they are on the time right away instead
+        // of moving there from their old position.
+
+        static bool handsHidden[2] = { false, false };
+#if HAS_FLIP_CLOCK
+        if (altClockActive()) {
+            handsHidden[displayNum - 1] = true;
 #if BOARD_WAVESHARE_S3_LCD4
-        if (wordClockEnabled) return renderWordClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
-        if (flipClockEnabled) return renderFlipClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
+            if (wordClockEnabled) return renderWordClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
 #endif
+            return renderFlipClockFrame(displayNum, rotation, t, noTimeYet, forceRender, firstRunRef);
+        }
+#endif
+        const bool handsReturn = handsHidden[displayNum - 1];
+        if (handsReturn) {
+            handsHidden[displayNum - 1] = false;
+            firstRunRef = true;
+            forceRender = true;
+        }
 
         if (firstRunRef) {
 
@@ -3654,7 +3672,7 @@
             uint8_t d = displayNum - 1;
             float* angles[3] = { &hourAngle, &minAngle, &secAngle };
             unsigned long now = millis();
-            if (!shownValid[d] || shownRotation[d] != rotation) {
+            if (!shownValid[d] || shownRotation[d] != rotation || handsReturn) {
                 for (int h = 0; h < 3; h++) {
                     shown[d][h] = *angles[h];
                     moves[d][h].active = false;
