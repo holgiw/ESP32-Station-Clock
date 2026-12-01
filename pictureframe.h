@@ -1,6 +1,7 @@
 #pragma once
 #include "globals.h"
 #include <vector>
+#include <FS.h>
 
     // Bilderrahmen (nur ESP32-S3-Touch-LCD-4, 480x480): Bilder von der SD-Karte oder vom Synology-Skript
     // zufallsbild.sh (Upload "00-...jpg", Steuerung per MQTT) statt der Uhr
@@ -25,6 +26,7 @@
         String folders;             // Ordnerauswahl "R:<Ordner>|F:<Ordner>|K:<Woerter>", leer = alles / folder selection, empty = all
         bool inOrder = false;       // Skript: der Reihe nach statt zufaellig / script: in order instead of random
         String sdFolder;            // nur Bilder aus diesem Ordner der SD-Karte, leer = alle / only this folder of the SD card, empty = all
+        String keywords;            // SD: Ordnerpfad enthaelt alle Woerter (kommagetrennt) / SD: folder path contains all words (comma separated)
     };
     extern PictureFrameSettings pf;
 
@@ -48,6 +50,22 @@
     bool pictureFrameUploadStart(const String& name);
     bool pictureFrameUploadWrite(const uint8_t* data, size_t len);
     bool pictureFrameUploadEnd(bool keep);
+
+    // Karte fuer Dateimanager und MQTT; Pfade beginnen mit "/"
+    // Card for file manager and MQTT; paths start with "/"
+    struct CardEntry {
+        String name;
+        bool dir;
+        uint32_t size;
+    };
+    bool pictureFrameCardPresent();                // eingebunden und lesbar / mounted and readable
+    int pictureFrameCardPictures();                // Bilder auf der ganzen Karte / pictures on the whole card
+    bool pictureFrameCardList(const String& dir, std::vector<CardEntry>& entries);
+    bool pictureFrameCardDelete(const String& path); // Ordner samt Inhalt, Bild samt -fit und .txt / folder with contents, picture with -fit and .txt
+    bool pictureFrameCardRename(const String& path, const String& newName);
+    File pictureFrameCardOpen(const String& path);
+    void pictureFrameSetKeywords(const String& words); // fuer SD und Synology, leer = alle / for SD and Synology, empty = all
+    void pictureFrameApply();                      // geaenderte Einstellungen uebernehmen / apply changed settings
 
     // Lieferbilder des Skripts: uebernimmt den PSRAM-Puffer / pictures delivered by the script: takes over the PSRAM buffer
     void pictureFrameDelivered(uint8_t* data, size_t len, bool fit);

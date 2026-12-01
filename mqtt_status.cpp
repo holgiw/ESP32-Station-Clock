@@ -1,4 +1,5 @@
 #include "uhr4.h"
+#include <algorithm>
 
     // MQTT-Meldung der Uhr (z. B. fuer openHAB): Die Uhr meldet ihren Status an einen MQTT-Broker - einmal nach dem
     // Start, einmal um Mitternacht und wenn sich ihre IP-Adresse aendert. Ein schlanker Sende-Client (MQTT 3.1.1, QoS 0,
@@ -140,6 +141,21 @@
         ok = ok && mqttPublish(client, base + "window", String(brightStartHour) + "-" + String(brightEndHour));
         ok = ok && mqttPublish(client, base + "set", activePresetName());
         if (mqttCmdResult.length()) ok = ok && mqttPublish(client, base + "cmd_result", mqttCmdResult);
+#if BOARD_WAVESHARE_S3_LCD4
+        const bool card = pictureFrameCardPresent();
+        ok = ok && mqttPublish(client, base + "sd_card", card ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "sd_pictures", String(card ? pictureFrameCardPictures() : 0));
+        ok = ok && mqttPublish(client, base + "frame", pictureFrameActive() ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "frame_source", pf.source == PF_SOURCE_SYNOLOGY ? "synology" : "sd");
+        ok = ok && mqttPublish(client, base + "frame_interval", String(pf.interval));
+        ok = ok && mqttPublish(client, base + "frame_fit", pf.fit ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "frame_random", pf.random ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "frame_caption", pf.caption ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "frame_caption_pos", pf.captionTop ? "top" : "bottom");
+        ok = ok && mqttPublish(client, base + "frame_clock", pf.clock ? "ON" : "OFF");
+        ok = ok && mqttPublish(client, base + "frame_folder", pf.sdFolder.length() ? pf.sdFolder : String("all"));
+        ok = ok && mqttPublish(client, base + "frame_keywords", pf.keywords.length() ? pf.keywords : String("all"));
+#endif
         uint8_t bye[2] = { 0xE0, 0x00 };                        // DISCONNECT
         client.write(bye, 2);
         client.flush();
@@ -201,6 +217,56 @@
             }
         }
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+        // Eigenschaften des Bilderrahmens setzen und speichern; Rueckgabe "OK" oder Fehlertext
+        // Set and store properties of the picture frame; returns "OK" or an error text
+
+        String frameSetting(const String& name, const String& value) {
+            String v = value;
+            v.trim();
+            String lower = v;
+            lower.toLowerCase();
+            const bool on = lower == "on" || lower == "1" || lower == "true";
+            const bool off = lower == "off" || lower == "0" || lower == "false";
+            if (name == "frame_source") {
+                if (lower != "sd" && lower != "synology") return "frame_source: sd or synology";
+                pf.source = lower == "synology" ? PF_SOURCE_SYNOLOGY : PF_SOURCE_SD;
+            }
+            else if (name == "frame_interval") {
+                const long seconds = lower.toInt();
+                if (seconds < 3 || seconds > 3600) return "frame_interval: 3-3600";
+                pf.interval = (uint16_t)seconds;
+            }
+            else if (name == "frame_caption_pos") {
+                if (lower != "top" && lower != "bottom") return "frame_caption_pos: top or bottom";
+                pf.captionTop = lower == "top";
+            }
+            else if (name == "frame_keywords") pictureFrameSetKeywords(v);
+            else if (name == "frame_folder") {
+                if (lower == "all" || !v.length()) pf.sdFolder = "";
+                else {
+                    std::vector<String> folderList = pictureFrameFolders();
+                    if (std::find(folderList.begin(), folderList.end(), v) == folderList.end()) return "folder not found: " + v;
+                    pf.sdFolder = v;
+                }
+            }
+            else {
+                bool* flag = name == "frame_fit" ? &pf.fit : name == "frame_random" ? &pf.random : name == "frame_caption" ? &pf.caption :
+                             name == "frame_clock" ? &pf.clock : nullptr;
+                if (!flag) return "unknown command: " + name;
+                if (!on && !off) return name + ": ON or OFF";
+                *flag = on;
+            }
+            pictureFrameApply();
+            return "OK";
+        }
+#else
+        String frameSetting(const String& name, const String&) {
+            return "unknown command: " + name;
+        }
+#endif
+
         // Befehl ausfuehren; Rueckgabe "OK" oder Fehlertext
         // Execute a command; returns "OK" or an error text
 
@@ -240,6 +306,7 @@
                 return "OK";
             }
 #if BOARD_WAVESHARE_S3_LCD4
+            if (name.startsWith("frame_")) return frameSetting(name, value);
             if (name == "frame") {
                 if (lower == "on" || lower == "1" || lower == "true") pictureFrameSwitch(true);
                 else if (lower == "off" || lower == "0" || lower == "false") pictureFrameSwitch(false);
@@ -467,6 +534,12 @@
         }
     }
 
+    void mqttRequestReport() {
+        mqttPending = true;
+        mqttNextAt = millis() + 3 * WAIT_1s;
+        if (mqttNextAt == 0) mqttNextAt = 1;
+    }
+
     // Kurztext fuer die Statusseite
     // Short text for the status page
 
@@ -508,7 +581,11 @@
                     "<button type='submit' formaction='/mqtt/test'>" + translate("Send now") + "</button></form>";
             html += "<p><small>" + translate("Last result") + ": <b>" + escapeHtmlText(translate(mqttStatusText())) + "</b></small></p>";
             html += "<p><small>Topics: <code>" + escapeHtmlText(mqttPrefix) + "/" + escapeHtmlText(String(hostname)) + "/</code>"
-                    "info, ip, host, chip, display, version, time_ok, heap_kb, rssi, uptime_s, tft, brightness, brightness_mode, window, set, cmd_result</small></p>";
+                    "info, ip, host, chip, display, version, time_ok, heap_kb, rssi, uptime_s, tft, brightness, brightness_mode, window, set, cmd_result"
+#if BOARD_WAVESHARE_S3_LCD4
+                    ", sd_card, sd_pictures, frame, frame_source, frame_interval, frame_fit, frame_random, frame_caption, frame_caption_pos, frame_clock, frame_folder, frame_keywords"
+#endif
+                    "</small></p>";
 
             // Alle Befehle mit Beispielwerten; beim Set die Namen der vorhandenen Sets
             // All commands with example values; for the set the names of the existing sets
@@ -535,6 +612,15 @@
             html += command("window", "<code>7-21</code>, <code>22-6</code>", "Full brightness from-until (hours), is stored");
 #if BOARD_WAVESHARE_S3_LCD4
             html += command("frame", "<code>ON</code>, <code>OFF</code>, <code>NEXT</code>", "Picture frame on, off or next picture");
+            html += command("frame_source", "<code>sd</code>, <code>synology</code>", "Source");
+            html += command("frame_interval", "<code>15</code>, <code>60</code>", "Seconds per picture");
+            html += command("frame_fit", "<code>ON</code>, <code>OFF</code>", "Whole picture instead of the crop");
+            html += command("frame_random", "<code>ON</code>, <code>OFF</code>", "Random order");
+            html += command("frame_caption", "<code>ON</code>, <code>OFF</code>", "Show caption");
+            html += command("frame_caption_pos", "<code>top</code>, <code>bottom</code>", "Caption position");
+            html += command("frame_clock", "<code>ON</code>, <code>OFF</code>", "Show time");
+            html += command("frame_folder", "<code>all</code>, <code>bilder</code>", "Folder on the SD card");
+            html += command("frame_keywords", "<code>Irland, 2021</code>, <code>all</code>", "Only folders containing all these words");
 #endif
             html += command("set", setNames.length() ? setNames : String("<code>Standard</code>"), "Apply the clock set with this name");
             html += "</table>";

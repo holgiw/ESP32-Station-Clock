@@ -115,6 +115,8 @@ With the checkbox "Accept commands" on the page "MQTT" (off by default; also via
 | `brightness` | `0`–`255`, `up`, `down`, `auto` | fixed brightness; `up`/`down` in steps of 25 (`down` to 5); `auto` returns to the normal control |
 | `window` | e.g. `7-21` | time window of full brightness (from-until, hours 0–23), stored |
 | `frame` | `ON`, `OFF`, `NEXT` | ESP32-S3-Touch-LCD-4 only: picture frame on, off, next picture |
+| `frame_source`, `frame_interval`, `frame_fit`, `frame_random`, `frame_caption`, `frame_caption_pos`, `frame_clock`, `frame_folder` | `sd`/`synology`; `3`–`3600`; `ON`/`OFF`; …; `top`/`bottom`; folder name or `all` | ESP32-S3-Touch-LCD-4 only: set properties of the picture frame (stored). The status reports them under the same names, plus `sd_card` (`ON`/`OFF`), `sd_pictures` and `frame` |
+| `frame_keywords` | e.g. `Irland, 2021`, `all` | ESP32-S3-Touch-LCD-4 only: only pictures from folders whose path contains all words (SD card and the selection of the Synology script; replaces its folder selection) |
 | `set` | name of a clock set | applies the set (blanks like underscores, case does not matter) |
 
 After every command the clock reports its status, including `tft`, `brightness`, `brightness_mode` (`auto`/`fixed`), `window`, `set` (active set, else empty) and `cmd_result` (`OK` or an error text). A fixed brightness and "display off" last until the restart.

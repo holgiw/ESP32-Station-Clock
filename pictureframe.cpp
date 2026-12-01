@@ -30,6 +30,7 @@
         bool sdMounted = false, sdScanned = false;
         uint32_t sdLastTry = 0;
         std::vector<String> files, folders;
+        int cardPictures = 0;           // alle Bilder der Karte / all pictures on the card
         int fileIndex = -1;
         uint32_t lastSwitchMs = 0, pictureSeq = 0, scriptUntilMs = 0, lastHeartbeat = 0, lastPushMs = 0;
         bool scriptOn = false, wantNext = false;
@@ -90,6 +91,38 @@
 
         // ---- SD-Karte / SD card ----
 
+        // Klein und ohne Umlaute, wie die Namen beim Hochladen / lower case without umlauts, like the names on upload
+        String plain(const String& text) {
+            String s = text;
+            s.toLowerCase();
+            s.replace("\xC3\xA4", "ae");
+            s.replace("\xC3\xB6", "oe");
+            s.replace("\xC3\xBC", "ue");
+            s.replace("\xC3\x84", "ae");
+            s.replace("\xC3\x96", "oe");
+            s.replace("\xC3\x9C", "ue");
+            s.replace("\xC3\x9F", "ss");
+            return s;
+        }
+
+        // Enthaelt der Ordnerpfad alle Stichwoerter? (wie die Stichwoerter des Synology-Skripts)
+        // Does the folder path contain all keywords? (like the keywords of the Synology script)
+
+        bool hasKeywords(const String& folder) {
+            if (!pf.keywords.length()) return true;
+            const String path = plain(folder);
+            int pos = 0;
+            while (pos < (int)pf.keywords.length()) {
+                int end = pf.keywords.indexOf(',', pos);
+                if (end < 0) end = pf.keywords.length();
+                String word = plain(pf.keywords.substring(pos, end));
+                word.trim();
+                if (word.length() && path.indexOf(word) < 0) return false;
+                pos = end + 1;
+            }
+            return true;
+        }
+
         void scanDir(const String& path, int depth) {
             File dir = SD_MMC.open(path);
             if (!dir || !dir.isDirectory()) return;
@@ -108,7 +141,10 @@
                 }
                 String lower = name;
                 lower.toLowerCase();
-                if (inside && files.size() < MAX_FILES && (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) && !lower.endsWith("-fit.jpg")) files.push_back(full);
+                if ((lower.endsWith(".jpg") || lower.endsWith(".jpeg")) && !lower.endsWith("-fit.jpg")) {
+                    cardPictures++;
+                    if (inside && files.size() < MAX_FILES && hasKeywords(path)) files.push_back(full);
+                }
             }
         }
 
@@ -164,12 +200,14 @@
             files.clear();
             folders.clear();
             fileIndex = -1;
+            cardPictures = 0;
             scanDir("/", 0);
             if (pf.sdFolder.length() && std::find(folders.begin(), folders.end(), pf.sdFolder) == folders.end()) {
                 DEBUG_PRINTLN("[FRAME] folder " + pf.sdFolder + " not found, showing all");
                 pf.sdFolder = "";
                 files.clear();
                 folders.clear();
+                cardPictures = 0;
                 scanDir("/", 0);
             }
             std::sort(files.begin(), files.end());
@@ -384,6 +422,7 @@
         pf.folders = preferences.isKey(PK_PF_FOLDERS) ? preferences.getString(PK_PF_FOLDERS, "") : String("");
         pf.inOrder = preferences.getBool(PK_PF_IN_ORDER, false);
         pf.sdFolder = preferences.isKey(PK_PF_SD_FOLDER) ? preferences.getString(PK_PF_SD_FOLDER, "") : String("");
+        pf.keywords = preferences.isKey(PK_PF_KEYWORDS) ? preferences.getString(PK_PF_KEYWORDS, "") : String("");
         if (wordClockEnabled || flipClockEnabled) pf.enabled = false; // nur eine Anzeigeart / only one display mode
     }
 
@@ -404,6 +443,8 @@
         preferences.putBool(PK_PF_IN_ORDER, pf.inOrder);
         if (preferences.getString(PK_PF_SD_FOLDER, "") != pf.sdFolder) sdScanned = false;
         preferences.putString(PK_PF_SD_FOLDER, pf.sdFolder);
+        if (preferences.getString(PK_PF_KEYWORDS, "") != pf.keywords) sdScanned = false;
+        preferences.putString(PK_PF_KEYWORDS, pf.keywords);
         if (pf.enabled) {
             if (wordClockEnabled) {
                 wordClockEnabled = false;
@@ -596,12 +637,154 @@
         return cardOk;
     }
 
+    namespace {
+
+        bool cardPathOk(const String& path) {
+            return path.startsWith("/") && path.length() > 1 && path.length() < 200 && path.indexOf("..") < 0;
+        }
+
+        bool isJpg(const String& path) {
+            String lower = path;
+            lower.toLowerCase();
+            return lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+        }
+
+        // Zu einem Bild gehoeren die Fassung "ganzes Bild" und die Unterschrift
+        // The "whole picture" version and the caption belong to a picture
+
+        bool companions(const String& path, String& fit, String& text) {
+            String lower = path;
+            lower.toLowerCase();
+            if (!isJpg(path) || lower.endsWith("-fit.jpg")) return false;
+            const String stem = path.substring(0, path.lastIndexOf('.'));
+            fit = stem + "-fit.jpg";
+            text = stem + ".txt";
+            return true;
+        }
+
+        bool removeTree(const String& path, int depth) {
+            File f = SD_MMC.open(path);
+            if (!f) return false;
+            if (!f.isDirectory()) {
+                f.close();
+                return SD_MMC.remove(path);
+            }
+            std::vector<String> children; // erst sammeln, dann loeschen / collect first, then delete
+            for (File c = f.openNextFile(); c; c = f.openNextFile()) {
+                String name = c.name();
+                const int slash = name.lastIndexOf('/');
+                children.push_back(path + "/" + (slash >= 0 ? name.substring(slash + 1) : name));
+            }
+            f.close();
+            for (const String& child : children) {
+                if (depth > 8 || !removeTree(child, depth + 1)) return false;
+            }
+            return SD_MMC.rmdir(path);
+        }
+
+        void cardChanged() {
+            sdScanned = false;
+            mqttRequestReport();
+        }
+    }
+
+    bool pictureFrameCardPresent() {
+        if (!sdReady()) return false;
+        static uint8_t sector[512];
+        if (!SD_MMC.readRAW(sector, 0)) { // Karte entfernt / card removed
+            SD_MMC.end();
+            sdMounted = sdScanned = false;
+            sdLastTry = millis() | 1;
+            return false;
+        }
+        return true;
+    }
+
+    int pictureFrameCardPictures() {
+        if (!pictureFrameCardPresent()) return 0;
+        if (!sdScanned) scanCard();
+        return cardPictures;
+    }
+
+    bool pictureFrameCardList(const String& dir, std::vector<CardEntry>& entries) {
+        entries.clear();
+        if (!pictureFrameCardPresent() || dir.indexOf("..") >= 0) return false;
+        File d = SD_MMC.open(dir);
+        if (!d || !d.isDirectory()) return false;
+        for (File f = d.openNextFile(); f && entries.size() < 600; f = d.openNextFile()) {
+            String name = f.name();
+            const int slash = name.lastIndexOf('/');
+            if (slash >= 0) name = name.substring(slash + 1);
+            if (name.startsWith("System Volume")) continue;
+            entries.push_back({ name, f.isDirectory(), (uint32_t)f.size() });
+        }
+        std::sort(entries.begin(), entries.end(), [](const CardEntry& a, const CardEntry& b) {
+            return a.dir != b.dir ? a.dir : a.name < b.name;
+        });
+        return true;
+    }
+
+    bool pictureFrameCardDelete(const String& path) {
+        if (!cardPathOk(path) || !pictureFrameCardPresent()) return false;
+        String fit, text;
+        const bool picture = companions(path, fit, text);
+        const bool ok = removeTree(path, 0);
+        if (ok && picture) {
+            if (SD_MMC.exists(fit)) SD_MMC.remove(fit);
+            if (SD_MMC.exists(text)) SD_MMC.remove(text);
+        }
+        cardChanged();
+        return ok;
+    }
+
+    bool pictureFrameCardRename(const String& path, const String& newName) {
+        String name = newName;
+        name.trim();
+        if (!cardPathOk(path) || !pictureFrameCardPresent() || !name.length() || name.length() > 64 || name.startsWith(".")) return false;
+        for (size_t i = 0; i < name.length(); i++) {
+            if (strchr("/\\:*?\"<>|", name[i]) || (uint8_t)name[i] < 0x20) return false;
+        }
+        if (isJpg(path) && !isJpg(name)) name += path.substring(path.lastIndexOf('.'));
+        const String target = path.substring(0, path.lastIndexOf('/') + 1) + name;
+        if (target != path && SD_MMC.exists(target)) return false;
+        String fit, text, newFit, newText;
+        const bool picture = companions(path, fit, text) && companions(target, newFit, newText);
+        const bool ok = SD_MMC.rename(path, target);
+        if (ok && picture) {
+            if (SD_MMC.exists(fit)) SD_MMC.rename(fit, newFit);
+            if (SD_MMC.exists(text)) SD_MMC.rename(text, newText);
+        }
+        cardChanged();
+        return ok;
+    }
+
+    File pictureFrameCardOpen(const String& path) {
+        if (!cardPathOk(path) || !pictureFrameCardPresent()) return File();
+        return SD_MMC.open(path);
+    }
+
+    void pictureFrameSetKeywords(const String& words) {
+        String s = words;
+        s.trim();
+        s.replace("|", " ");
+        if (s.equalsIgnoreCase("all")) s = "";
+        pf.keywords = s.substring(0, 80);
+        pf.folders = pf.keywords.length() ? "K:" + pf.keywords : String(""); // Auswahl des Skripts / selection of the script
+    }
+
+    void pictureFrameApply() {
+        const bool wasSynology = pictureFrameActive() && preferences.getUChar(PK_PF_SOURCE, PF_SOURCE_SD) == PF_SOURCE_SYNOLOGY;
+        savePictureFrameSettings();
+        const bool isSynology = pictureFrameActive() && pf.source == PF_SOURCE_SYNOLOGY;
+        if (wasSynology != isSynology) mqttCmdPublish(pf.base + "/synology/cmd", isSynology ? "start" : "stop", false);
+    }
+
     bool pictureFrameUploadEnd(bool keep) {
         if (!cardFile) return false;
         cardFile.close();
         const bool ok = cardOk && keep;
         if (!ok) SD_MMC.remove(cardPath);
-        else sdScanned = false; // neu einlesen / read again
+        else cardChanged();     // neu einlesen / read again
         cardOk = false;
         return ok;
     }

@@ -5,6 +5,7 @@
 ## 2026-12-01
 
 ### Hinzugefügt
+- ESP32-S3-Touch-LCD-4: Der Dateimanager zeigt bei eingelegter SD-Karte deren Ordner und Dateien (ansehen, umbenennen, löschen); MQTT meldet SD-Karte und Bilderzahl und setzt die Eigenschaften des Bilderrahmens.
 - ESP32-S3-Touch-LCD-4: Bilderrahmen-Modus (Tab „Bilderrahmen“, Start-Sets „Bilderrahmen“ und „Bilderrahmen_Synology“, MQTT-Befehl `frame`): JPEG-Bilder von der SD-Karte oder vom Synology-Skript `zufallsbild.sh`, mit Bildunterschrift und zuschaltbarer Uhrzeit; ein Tipp lädt das nächste Bild. Skript und Anleitung für die Synology liegen im Ordner `synology/`. Ordner auf der SD-Karte lassen sich auswählen; mehrere Fotos oder ganze Ordner lassen sich hochladen.
 - Vorschau: Das Umklappen der Flip-Uhr und das Aufblenden der Wortuhr sind auch im Browser zu sehen.
 - MQTT-Befehle (Haken „Befehle empfangen“, ab Werk aus): Status auf Anfrage, Display ein/aus, heller/dunkler, Zeitfenster ändern, Uhren Set nach Name aufrufen (siehe API.md).

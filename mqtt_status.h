@@ -8,6 +8,7 @@
     void mqttTick();
     String mqttStatusText();
     void setupMqttRoutes();
+    void mqttRequestReport(); // Status gleich neu melden / report the status again shortly
     void mqttCmdPublish(const String& topic, const String& payload, bool retain); // ueber die Befehlsverbindung / via the command connection
 
     extern bool mqttEnabled;

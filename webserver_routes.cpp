@@ -82,6 +82,60 @@
     }
 #endif
 
+#if BOARD_WAVESHARE_S3_LCD4
+
+    // Abschnitt "SD-Karte" des Dateimanagers: ein Ordner mit Unterordnern und Dateien, Umbenennen und Loeschen.
+    // Die Fassung "-fit" eines Bildes wird nicht eigens gezeigt, sie folgt dem Bild.
+
+    // Section "SD card" of the file manager: one folder with subfolders and files, rename and delete. The "-fit"
+    // version of a picture is not listed on its own, it follows the picture.
+
+    static void sendCardFileList(const String& requested) {
+        String dir = requested.startsWith("/") && requested.indexOf("..") < 0 ? requested : String("/");
+        std::vector<CardEntry> entries;
+        if (!pictureFrameCardList(dir, entries)) {
+            dir = "/";
+            pictureFrameCardList(dir, entries);
+        }
+        const String base = dir == "/" ? String("") : dir;
+        String chunk = "<div class='fm' style='width:960px;max-width:100%;margin:0 auto 24px;text-align:left;overflow-x:auto'>";
+        chunk += "<h3>" + translate("SD card") + ": " + escapeHtmlText(dir) + "</h3>";
+        if (base.length()) {
+            const String up = base.lastIndexOf('/') > 0 ? base.substring(0, base.lastIndexOf('/')) : String("/");
+            chunk += "<p><a href='/files?sd=" + presetUrlEncode(up) + "'>&#11014;&#65039; ..</a></p>";
+        }
+        chunk += "<form action='/sdfiles' method='POST' id='sdForm'><input type='hidden' name='dir' value='" + escapeHtmlText(dir) + "'>";
+        chunk += "<input type='hidden' name='do' id='sdDo'><input type='hidden' name='path' id='sdPath'><input type='hidden' name='new' id='sdNew'>";
+        chunk += "<table style='width:100%'><tr><th></th><th>" + translate("Name") + "</th><th>" + translate("Size") + "</th><th></th></tr>";
+        int rows = 0;
+        for (const CardEntry& e : entries) {
+            String lower = e.name;
+            lower.toLowerCase();
+            if (!e.dir && lower.endsWith("-fit.jpg")) continue;
+            const String path = base + "/" + e.name;
+            const String safe = escapeHtmlText(path);
+            chunk += "<tr><td><input type='checkbox' name='sel' value='" + safe + "'></td><td style='text-align:left;overflow-wrap:anywhere'>";
+            if (e.dir) chunk += "&#128193; <a href='/files?sd=" + presetUrlEncode(path) + "'>" + escapeHtmlText(e.name) + "</a>";
+            else chunk += "<a href='/sdfile?path=" + presetUrlEncode(path) + "' target='_blank'>" + escapeHtmlText(e.name) + "</a>";
+            chunk += "</td><td>" + (e.dir ? String("") : String((e.size + 1023) / 1024) + " KB") + "</td><td style='white-space:nowrap'>";
+            chunk += "<a href='#' data-p='" + safe + "' data-n='" + escapeHtmlText(e.name) + "' onclick='return sdRen(this)' title='" + translate("Rename") + "'>&#9999;&#65039;</a> ";
+            chunk += "<a href='#' data-p='" + safe + "' data-n='" + escapeHtmlText(e.name) + "' onclick='return sdDel(this)' title='" + translate("Delete") + "'>&#128465;&#65039;</a></td></tr>";
+            if (++rows % 20 == 0) {
+                webserver.sendContent(chunk);
+                chunk = "";
+            }
+        }
+        if (!rows) chunk += "<tr><td></td><td colspan='3'>-</td></tr>";
+        chunk += "</table><button type='button' style='width:auto' onclick='sdDelSel()'>" + translate("Delete selected") + "</button></form>";
+        chunk += "<script>function sdSend(d,p,n){document.getElementById('sdDo').value=d;document.getElementById('sdPath').value=p;document.getElementById('sdNew').value=n;document.getElementById('sdForm').submit();}";
+        chunk += "function sdRen(a){var n=prompt('" + translate("New Name") + "',a.dataset.n);if(n&&n!==a.dataset.n)sdSend('rename',a.dataset.p,n);return false;}";
+        chunk += "function sdDel(a){if(confirm('" + translate("Delete") + " '+a.dataset.n+'?'))sdSend('delete',a.dataset.p,'');return false;}";
+        chunk += "function sdDelSel(){if(document.querySelector('#sdForm input[name=sel]:checked')&&confirm('" + translate("Delete the selected files and folders with all their contents?") + "'))sdSend('deletesel','','');}</script>";
+        chunk += "<hr></div>";
+        webserver.sendContent(chunk);
+    }
+#endif
+
     // Generiert den HTML-Header für die Weboberfläche
     // Generates the HTML header for the web interface
 
@@ -3486,6 +3540,11 @@
             pf.clock = webserver.hasArg("pfClock");
             pf.inOrder = webserver.arg("pfOrder") == "seq";
             if (webserver.hasArg("pfSdFolder")) pf.sdFolder = webserver.arg("pfSdFolder");
+            if (webserver.hasArg("pfKeywords")) { // nur das SD-Feld, die Synology-Auswahl bleibt / the SD field only, the Synology selection stays
+                String words = webserver.arg("pfKeywords");
+                words.trim();
+                pf.keywords = words.substring(0, 80);
+            }
             String base = webserver.arg("pfBase");
             String cleaned;
             for (size_t i = 0; i < base.length() && cleaned.length() < 40; i++) {
@@ -3570,6 +3629,44 @@
             webserver.sendHeader("Cache-Control", "no-store");
             if (webserver.hasArg("path")) pictureFrameBrowseRequest(webserver.arg("path"));
             webserver.send(200, "text/plain; charset=utf-8", webserver.hasArg("path") ? String("") : pictureFrameBrowseReply());
+            });
+
+        // SD-Karte im Dateimanager: Datei ansehen; umbenennen und loeschen (nur aus dem privaten Netz)
+        // SD card in the file manager: view a file; rename and delete (private network only)
+
+        webserver.on("/sdfile", HTTP_GET, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            const String path = webserver.arg("path");
+            File f = pictureFrameCardOpen(path);
+            if (!f || f.isDirectory()) {
+                webserver.send(404, "text/plain", "File not found");
+                return;
+            }
+            String lower = path;
+            lower.toLowerCase();
+            const bool image = lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+            webserver.streamFile(f, image ? "image/jpeg" : (lower.endsWith(".txt") ? "text/plain; charset=utf-8" : "application/octet-stream"));
+            f.close();
+            });
+
+        webserver.on("/sdfiles", HTTP_POST, []() {
+            if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
+                webserver.send(403, "text/plain", "private network only");
+                return;
+            }
+            const String action = webserver.arg("do");
+            bool ok = true;
+            if (action == "rename") ok = pictureFrameCardRename(webserver.arg("path"), webserver.arg("new"));
+            else if (action == "delete") ok = pictureFrameCardDelete(webserver.arg("path"));
+            else if (action == "deletesel") {
+                for (int i = 0; i < webserver.args(); i++) {
+                    if (webserver.argName(i) == "sel") ok = pictureFrameCardDelete(webserver.arg(i)) && ok;
+                }
+            }
+            redirectTo("/files?sd=" + presetUrlEncode(webserver.arg("dir")) + (ok ? "&msg=Settings%20saved" : "&err=Failed"));
             });
 
         // Tab Wortuhr speichern; mit removeImage nur das Hintergrundbild loeschen
@@ -4086,6 +4183,10 @@
             chunk += "<label><input type='checkbox' id='fselAll'> " + translate("Select all") + "</label>";
             webserver.sendContent(chunk);
             chunk = "";
+
+#if BOARD_WAVESHARE_S3_LCD4
+            if (pictureFrameCardPresent()) sendCardFileList(webserver.arg("sd"));
+#endif
 
             // Name, Groesse und Datum beim Durchlaufen des Verzeichnisses lesen (ohne jede Datei einzeln zu oeffnen)
             // und natuerlich sortieren - Zahlen im Namen numerisch, z.B. hand_set2 vor hand_set10.
@@ -6650,6 +6751,8 @@
                     chunk += "<option value='" + escapeHtmlText(folder) + "'" + (folder == pf.sdFolder ? " selected" : "") + ">" + escapeHtmlText(folder) + "</option>";
                 }
                 chunk += "</select></div>";
+                chunk += "<div>" + translate("Keywords") + " " + infoTip(translate("SD card: only folders containing all these words (comma separated), empty = all"));
+                chunk += "<br><input type='text' name='pfKeywords' maxlength='80' value='" + escapeHtmlText(pf.keywords) + "'></div>";
                 chunk += checkboxRow("pfRandom", pf.random, translate("Random order"), translate("SD card only; the Synology order is set below"));
                 chunk += checkboxRow("pfCaption", pf.caption, translate("Show caption"), translate("SD: from a .txt file of the same name. Synology: date and place sent by the script"));
                 chunk += "<div>" + translate("Caption position") + "<br>" + select("pfCaptionTop", pf.captionTop, "0", translate("Bottom"), "1", translate("Top")) + "</div>";

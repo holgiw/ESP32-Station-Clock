@@ -82,6 +82,7 @@
     constexpr const char* PK_PF_BASE           = "pfBase";     // MQTT-Basis des Skripts / MQTT base of the script
     constexpr const char* PK_PF_FOLDERS        = "pfFolders";
     constexpr const char* PK_PF_IN_ORDER       = "pfInOrder";
+    constexpr const char* PK_PF_KEYWORDS       = "pfKeywords"; // Stichwoerter (SD), kommagetrennt / keywords (SD), comma separated
     constexpr const char* PK_PF_SD_FOLDER      = "pfSdFolder"; // Ordner der SD-Karte, leer = alle / folder of the SD card, empty = all
 
     // Zifferblatt / Darstellung
