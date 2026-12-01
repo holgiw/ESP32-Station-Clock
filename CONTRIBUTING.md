@@ -1,6 +1,6 @@
 # Mitwirken / Contributing – ESP32-Station-Clock (uhr4)
 
-*English version below.*
+*[English version below](#english-version).*
 
 ---
 

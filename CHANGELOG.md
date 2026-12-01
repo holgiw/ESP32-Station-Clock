@@ -1,6 +1,6 @@
 # Changelog
 
-*English version below.*
+*[English version below](#english-version).*
 
 ## 2026-11-30
 

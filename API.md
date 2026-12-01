@@ -1,6 +1,6 @@
 # HTTP-Schnittstellen der Uhr / HTTP interfaces of the clock
 
-*English version below.*
+*[English version below](#english).*
 
 Alle Adressen gelten für `http://<IP-Adresse der Uhr>/…`. Es gibt keine Anmeldung. Adressen, die Zugangsdaten, Dateien oder den Neustart betreffen, antworten nur im **privaten Netz** (192.168.x.x, 10.x.x.x, 172.16–31.x.x) und sonst mit `403` oder einer leeren Antwort. Die Liste ist eine Auswahl der Adressen, die sich von außen sinnvoll nutzen lassen; alle Routen stehen in `webserver_routes.h` (`webserver.on(...)`), die Firmware-Routen in `ota_update.h`.
 

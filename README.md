@@ -1,6 +1,6 @@
 # uhr4 (Version 4) – Uhr auf runden und eckigen Displays
 
-*English version below.*
+*[English version below](#english-version).*
 
 uhr4 zeigt die Uhrzeit als Zifferblatt mit Zeigern auf einem TFT-Display. Die Hardware ist ein ESP32-S2 (Lolin S2 Pico) mit rundem (GC9A01, GC9D01) oder rechteckigem Display (ILI9341), ein ESP32-C6 von Waveshare mit eingebautem ST7789 ein ESP32-S3 von Waveshare mit eingebautem rundem GC9A01 oder ein ESP32-S3-Touch-LCD-4 von Waveshare mit eingebautem quadratischem ST7701 (480 × 480, Touch). Auf den rechteckigen Displays (ILI9341, ST7789 172 × 320) zeigt ein Streifen neben der Uhr Uhrzeit und Datum, wahlweise über oder unter der Uhr (quer: links oder rechts). Die Zeit kommt per NTP (WLAN), DCF77 oder RTC. Zifferblätter, Zeiger und alle Einstellungen werden über die Weboberfläche angepasst.
 
