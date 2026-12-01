@@ -8,6 +8,10 @@ uhr4 zeigt die Uhrzeit als Zifferblatt mit Zeigern auf einem TFT-Display. Die Ha
 
 <img src="pictures/wortuhr.jpg" alt="uhr4 als deutsche Wortuhr auf dem ESP32-S3-Touch-LCD-4" width="340"> <img src="pictures/wordclock.jpg" alt="uhr4 als englische Wortuhr auf dem ESP32-S3-Touch-LCD-4, mit AM/PM" width="340">
 
+**Bildschirmfotos:** ESP32-S3-Touch-LCD-4 (480 × 480) als Analoguhr, deutsche Wortuhr mit Hintergrundbild, englische Wortuhr und Flip-Uhr, rechts die runde ESP32-S3-Uhr (240 × 240).
+
+<img src="pictures/s3-480-analog.png" alt="Analoguhr auf 480 x 480" width="220"> <img src="pictures/s3-480-wortuhr.png" alt="Deutsche Wortuhr mit Hintergrundbild" width="220"> <img src="pictures/s3-480-wordclock.png" alt="Englische Wortuhr" width="220"> <img src="pictures/s3-480-flipclock.png" alt="Flip-Uhr mit Datum" width="220"> <img src="pictures/s3-round-analog.png" alt="Analoguhr auf rundem Display" width="220">
+
 **Download:** Firmware mit Flash-Tool unter [Releases](https://github.com/holgiw/ESP32-Station-Clock/releases/latest) unter *Assets* (Anleitung: Abschnitt „Fertige Firmware flashen“ und `build_uhr4/readme.txt`). Auch das ZIP von „Download ZIP“ ist flashbar: Die Firmware-Dateien in `build_uhr4/esp32*` (je Chip vier `.bin`) entstehen mit `buildAll.bat` und liegen im Repository. Beim Update von uhr3 (Version 3) übernimmt uhr4 den Displaytyp.
 
 ---
@@ -217,6 +221,10 @@ uhr4 shows the time as a clock face with hands on a TFT display. The hardware is
 **Word clock (Wordclock):** on the ESP32-S3-Touch-LCD-4 uhr4 can show the time in words, with its own colour, font and background picture, switchable via the clock sets.
 
 <img src="pictures/wordclock.jpg" alt="uhr4 as an English word clock on the ESP32-S3-Touch-LCD-4, with AM/PM" width="340"> <img src="pictures/wortuhr.jpg" alt="uhr4 as a German word clock on the ESP32-S3-Touch-LCD-4" width="340">
+
+**Screenshots:** ESP32-S3-Touch-LCD-4 (480 × 480) as analog clock, German word clock with a background picture, English word clock and flip clock, on the right the round ESP32-S3 clock (240 × 240).
+
+<img src="pictures/s3-480-analog.png" alt="Analog clock on 480 x 480" width="220"> <img src="pictures/s3-480-wortuhr.png" alt="German word clock with background picture" width="220"> <img src="pictures/s3-480-wordclock.png" alt="English word clock" width="220"> <img src="pictures/s3-480-flipclock.png" alt="Flip clock with date" width="220"> <img src="pictures/s3-round-analog.png" alt="Analog clock on a round display" width="220">
 
 **Download:** firmware with flash tool under [Releases](https://github.com/holgiw/ESP32-Station-Clock/releases/latest) under *Assets* (instructions: section "Flashing the Ready-Made Firmware" and `build_uhr4/readme.txt`). The "Download ZIP" archive is flashable as well: the firmware files in `build_uhr4/esp32*` (four `.bin` per chip) are created by `buildAll.bat` and are in the repository. When updating from uhr3 (version 3), uhr4 keeps the display type.
 
