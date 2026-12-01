@@ -50,7 +50,12 @@ if ($LASTEXITCODE -ne 0) { throw 'git filter-branch failed (backup: ' + $backup 
 
 # Sicherungsreferenzen und alte Objekte entfernen / remove backup refs and old objects
 git for-each-ref --format='%(refname)' refs/original | ForEach-Object { git update-ref -d $_ }
-git reflog expire --expire=now --all
+
+# Ohne refs/stash: dessen Reflog ist die Liste von "git stash"
+# Without refs/stash: its reflog is the list of "git stash"
+
+$logs = @('HEAD') + @(git for-each-ref --format='%(refname)' refs/heads refs/remotes) | Where-Object { git reflog exists $_; $LASTEXITCODE -eq 0 }
+git reflog expire --expire=now $logs
 git gc -q --prune=now
 
 $bins = @(git ls-tree -r --name-only HEAD -- $Folder)
