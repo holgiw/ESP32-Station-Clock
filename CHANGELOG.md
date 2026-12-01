@@ -2,6 +2,10 @@
 
 *[English version below](#english-version).*
 
+## 2026-12-01
+
+- README: Die englische Fassung steht in `README.en.md`; `README.md` ist die deutsche.
+
 ## 2026-11-30
 
 ### Hinzugefügt
@@ -600,6 +604,10 @@
 ---
 
 # English Version
+
+## 2026-12-01
+
+- README: the English version is in `README.en.md`; `README.md` is the German one.
 
 ## 2026-11-30
 
