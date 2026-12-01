@@ -19,6 +19,7 @@
 #define MQTT_RETRY_MS (2 * WAIT_1m) // erster Wiederholungsabstand, verdoppelt sich bis 15 Minuten / first retry interval, doubles up to 15 minutes
 
     bool mqttEnabled = false;
+    bool mqttCommands = false;
     String mqttHost = "";
     String mqttUser = "";
     String mqttPass = "";
@@ -31,9 +32,13 @@
     bool mqttPending = true;           // eine Meldung steht an (Start, Mitternacht, neue IP) / a report is due (start, midnight, new IP)
     int mqttLastDay = -1;              // Tag des Jahres der letzten Meldung / day of the year of the last report
     uint32_t mqttLastIp = 0;           // IP-Adresse der letzten Meldung / IP address of the last report
+    String mqttCmdResult = "";         // Ergebnis des letzten Befehls / result of the last command
+    static void mqttCommandStop();
 
     void loadMqttSettings() {
         mqttEnabled = preferences.getBool(PK_MQTT_ENABLED, false);
+        mqttCommands = preferences.getBool(PK_MQTT_CMD, false);
+        mqttCommandStop(); // mit den neuen Einstellungen neu verbinden / reconnect with the new settings
         mqttHost = preferences.getString(PK_MQTT_HOST, "");
         mqttPort = preferences.getUShort(PK_MQTT_PORT, 1883);
         mqttUser = preferences.getString(PK_MQTT_USER, "");
@@ -129,12 +134,223 @@
         ok = ok && mqttPublish(client, base + "heap_kb", String(ESP.getFreeHeap() / 1024));
         ok = ok && mqttPublish(client, base + "rssi", String(WiFi.RSSI()));
         ok = ok && mqttPublish(client, base + "uptime_s", String(millis() / 1000));
+        ok = ok && mqttPublish(client, base + "tft", brightnessOverride == 0 ? "OFF" : "ON");
+        ok = ok && mqttPublish(client, base + "brightness", String(brightnessOverride >= 0 ? (int)brightnessOverride : (int)currentBrightness));
+        ok = ok && mqttPublish(client, base + "brightness_mode", brightnessOverride >= 0 ? "fixed" : "auto");
+        ok = ok && mqttPublish(client, base + "window", String(brightStartHour) + "-" + String(brightEndHour));
+        ok = ok && mqttPublish(client, base + "set", activePresetName());
+        if (mqttCmdResult.length()) ok = ok && mqttPublish(client, base + "cmd_result", mqttCmdResult);
         uint8_t bye[2] = { 0xE0, 0x00 };                        // DISCONNECT
         client.write(bye, 2);
         client.flush();
         client.stop();
         if (!ok) { error = "send error"; return false; }
         return true;
+    }
+
+    // Befehlsempfang: eine zweite, stehende Verbindung (eigene Client-ID) mit Abo auf <Basis>/<Hostname>/cmd/#,
+    // ohne zu blockieren gelesen. Aufbewahrte (retained) Befehle werden ignoriert.
+
+    // Receiving commands: a second, permanent connection (own client ID) subscribed to <base>/<host name>/cmd/#,
+    // read without blocking. Retained commands are ignored.
+
+    namespace {
+
+        WiFiClient cmdClient;
+        uint8_t cmdBuf[256];
+        uint8_t cmdHead = 0;      // Typ-Byte des laufenden Pakets, 0 = keins / type byte of the current packet, 0 = none
+        bool cmdLenDone = false;
+        uint32_t cmdLen = 0, cmdGot = 0, cmdShift = 0;
+        unsigned long cmdNextTry = 0, cmdLastRx = 0, cmdLastPing = 0;
+        uint8_t cmdFails = 0;
+        constexpr int CMD_STEP = 25;      // Schritt fuer heller/dunkler (0-255) / step for brighter/dimmer (0-255)
+        constexpr int CMD_MIN_DIM = 5;    // dunkler endet hier, aus nur ueber tft / dimming ends here, off via tft only
+        int16_t overrideBeforeOff = -1;   // Helligkeit vor "tft off" / brightness before "tft off"
+
+        bool parseHour(const String& text, int& value) {
+            if (text.length() < 1 || text.length() > 2) return false;
+            for (size_t i = 0; i < text.length(); i++) if (!isDigit(text.charAt(i))) return false;
+            value = text.toInt();
+            return value <= 23;
+        }
+
+        void setTft(bool on) {
+            if (!on && brightnessOverride != 0) {
+                overrideBeforeOff = brightnessOverride;
+                brightnessOverride = 0;
+            }
+            else if (on && brightnessOverride == 0) {
+                brightnessOverride = overrideBeforeOff > 0 ? overrideBeforeOff : -1;
+            }
+        }
+
+        // Befehl ausfuehren; Rueckgabe "OK" oder Fehlertext
+        // Execute a command; returns "OK" or an error text
+
+        String runCommand(const String& name, String value) {
+            value.trim();
+            String lower = value;
+            lower.toLowerCase();
+            if (name == "status") return "OK";
+            if (name == "tft") {
+                if (lower == "on" || lower == "1" || lower == "true") setTft(true);
+                else if (lower == "off" || lower == "0" || lower == "false") setTft(false);
+                else return "tft: ON or OFF";
+                return "OK";
+            }
+            if (name == "brightness") {
+                const int now = brightnessOverride >= 0 ? (int)brightnessOverride : (int)currentBrightness;
+                if (lower == "auto") brightnessOverride = -1;
+                else if (lower == "up") brightnessOverride = min(255, now + CMD_STEP);
+                else if (lower == "down") brightnessOverride = now <= CMD_MIN_DIM ? now : max(CMD_MIN_DIM, now - CMD_STEP);
+                else {
+                    bool digits = lower.length() > 0 && lower.length() <= 3;
+                    for (size_t i = 0; digits && i < lower.length(); i++) digits = isDigit(lower.charAt(i));
+                    if (!digits || lower.toInt() > 255) return "brightness: 0-255, up, down or auto";
+                    brightnessOverride = lower.toInt();
+                }
+                return "OK";
+            }
+            if (name == "window") {
+                const int dash = value.indexOf('-');
+                int from = 0, until = 0;
+                if (dash < 0 || !parseHour(value.substring(0, dash), from) || !parseHour(value.substring(dash + 1), until))
+                    return "window: <from>-<until>, hours 0-23";
+                brightStartHour = (uint8_t)from;
+                brightEndHour = (uint8_t)until;
+                preferences.putUChar(PK_BRIGHT_START_HOUR, brightStartHour);
+                preferences.putUChar(PK_BRIGHT_END_HOUR, brightEndHour);
+                return "OK";
+            }
+            if (name == "set") return applyPresetByName(value) ? String("OK") : String("set not found: ") + value;
+            return "unknown command: " + name;
+        }
+
+        // Ein vollstaendiges PUBLISH auswerten
+        // Evaluate a complete PUBLISH
+
+        void handlePublish(uint8_t head, const uint8_t* body, size_t len) {
+            if (head & 0x01) return; // aufbewahrt / retained
+            if (len < 2) return;
+            const size_t topicLen = ((size_t)body[0] << 8) | body[1];
+            size_t pos = 2 + topicLen;
+            if (head & 0x06) pos += 2; // Paketnummer bei QoS > 0 / packet id with QoS > 0
+            if (pos > len) return;
+            String topic, value;
+            for (size_t i = 0; i < topicLen; i++) topic += (char)body[2 + i];
+            for (size_t i = pos; i < len; i++) value += (char)body[i];
+            const String base = mqttPrefix + "/" + hostname + "/cmd/";
+            if (!topic.startsWith(base)) return;
+            const String name = topic.substring(base.length());
+            const String result = runCommand(name, value);
+            mqttCmdResult = result;
+            DEBUG_PRINTLN("[MQTT] Command " + name + " " + value + ": " + result);
+
+            // Den neuen Stand kurz danach melden / report the new state shortly afterwards
+            mqttPending = true;
+            mqttNextAt = millis() + WAIT_1s;
+            if (mqttNextAt == 0) mqttNextAt = 1;
+        }
+
+        bool cmdConnect() {
+            IPAddress broker;
+            if (!broker.fromString(mqttHost) && !WiFi.hostByName(mqttHost.c_str(), broker)) return false;
+            cmdClient.setTimeout(1000);
+            if (!cmdClient.connect(broker, mqttPort, 1000)) return false;
+            cmdClient.setNoDelay(true);
+
+            MqttPacket connect;
+            connect.putString("MQTT");
+            connect.put(4);
+            connect.put(0x02 | (mqttUser.length() ? 0x80 : 0) | (mqttUser.length() && mqttPass.length() ? 0x40 : 0));
+            connect.put(0); connect.put(60);
+            connect.putString(String("uhr4-") + hostname + "-cmd");
+            if (mqttUser.length()) connect.putString(mqttUser);
+            if (mqttUser.length() && mqttPass.length()) connect.putString(mqttPass);
+            uint8_t ack[4] = { 0 };
+            if (!mqttSendPacket(cmdClient, 0x10, connect) || cmdClient.readBytes(ack, 4) != 4 || ack[0] != 0x20 || ack[3] != 0) return false;
+
+            MqttPacket subscribe;
+            subscribe.put(0); subscribe.put(1); // Paketnummer / packet id
+            subscribe.putString(mqttPrefix + "/" + hostname + "/cmd/#");
+            subscribe.put(0);                   // QoS 0
+            return mqttSendPacket(cmdClient, 0x82, subscribe);
+        }
+
+        // Vorhandene Bytes lesen, Pakete zusammensetzen; zu lange Pakete werden verworfen
+        // Read the available bytes and assemble packets; packets which are too long are dropped
+
+        void cmdRead() {
+            int budget = 512;
+            while (budget-- > 0 && cmdClient.available()) {
+                const int c = cmdClient.read();
+                if (c < 0) break;
+                cmdLastRx = millis();
+                if (!cmdHead) {
+                    cmdHead = (uint8_t)c;
+                    cmdLenDone = false;
+                    cmdLen = cmdGot = cmdShift = 0;
+                    continue;
+                }
+                if (!cmdLenDone) {
+                    cmdLen |= (uint32_t)(c & 0x7F) << cmdShift;
+                    cmdShift += 7;
+                    if (c & 0x80) {
+                        if (cmdShift > 21) { mqttCommandStop(); return; }
+                        continue;
+                    }
+                    cmdLenDone = true;
+                    if (cmdLen == 0) cmdHead = 0;
+                    continue;
+                }
+                if (cmdGot < sizeof(cmdBuf)) cmdBuf[cmdGot] = (uint8_t)c;
+                if (++cmdGot < cmdLen) continue;
+                const uint8_t head = cmdHead;
+                cmdHead = 0;
+                if ((head & 0xF0) == 0x30 && cmdLen <= sizeof(cmdBuf)) handlePublish(head, cmdBuf, cmdLen);
+            }
+        }
+
+        void mqttCommandTick() {
+            const bool wanted = mqttEnabled && mqttCommands && mqttHost.length() && !otaInProgress &&
+                                WiFi.status() == WL_CONNECTED && WiFi.getMode() != WIFI_AP;
+            if (!wanted) {
+                if (cmdClient.connected()) mqttCommandStop();
+                return;
+            }
+            const unsigned long now = millis();
+            if (!cmdClient.connected()) {
+                if ((long)(now - cmdNextTry) < 0 || !backgroundWorkAllowed()) return;
+                cmdClient.stop();
+                cmdHead = 0;
+                if (cmdConnect()) {
+                    cmdFails = 0;
+                    cmdLastRx = cmdLastPing = millis();
+                    DEBUG_PRINTLN("[MQTT] Waiting for commands");
+                }
+                else {
+                    cmdClient.stop();
+                    if (cmdFails < 4) cmdFails++;
+                    cmdNextTry = millis() + (30 * WAIT_1s << (cmdFails - 1)); // 30, 60, 120, 240 s
+                }
+                return;
+            }
+            cmdRead();
+            if (!cmdClient.connected()) return;
+            if (millis() - cmdLastPing >= 30 * WAIT_1s) {
+                const uint8_t ping[2] = { 0xC0, 0x00 };
+                cmdClient.write(ping, 2);
+                cmdLastPing = millis();
+            }
+            if (millis() - cmdLastRx >= 90 * WAIT_1s) mqttCommandStop(); // keine Antwort mehr / no more answers
+        }
+    }
+
+    static void mqttCommandStop() {
+        cmdClient.stop();
+        cmdHead = 0;
+        cmdFails = 0;
+        cmdNextTry = millis() + 2 * WAIT_1s;
     }
 
     // Aus loop(): prueft einmal pro Sekunde, ob eine Meldung ansteht - nach dem Start (20 s Verzug), um Mitternacht
@@ -146,6 +362,7 @@
     // firmware update.
 
     void mqttTick() {
+        mqttCommandTick();
         if (!mqttEnabled || mqttHost.isEmpty()) return;
         if (otaInProgress || WiFi.status() != WL_CONNECTED || WiFi.getMode() == WIFI_AP || !backgroundWorkAllowed()) return;
         unsigned long now = millis();
@@ -217,6 +434,8 @@
             html += "<p><small>" + translate("The clock reports its status to an MQTT broker, e.g. openHAB: once after the start, once at midnight and when its IP address changes. The broker keeps the values (retained) under the base topic and the host name of the clock") + ".</small></p>";
             html += "<form method='POST' action='/mqtt/save'>";
             html += "<div class='row'><label><input type='checkbox' name='enabled'" + String(mqttEnabled ? " checked" : "") + "> " + translate("Enable MQTT") + "</label></div>";
+            html += "<div class='row'><label><input type='checkbox' name='commands'" + String(mqttCommands ? " checked" : "") + "> " + translate("Accept commands") + "</label> " +
+                    infoTip(translate("The clock then carries out commands from the broker: status, display on and off, brightness, time window and clock sets. Everyone who may publish on the broker can send them")) + "</div>";
             html += "<div class='row'><span>" + translate("Broker address") + "</span><input type='text' name='host' value='" + escapeHtmlText(mqttHost) + "' maxlength='63' placeholder='192.168.0.70'>"
                     "<input class='port' type='number' name='port' min='1' max='65535' value='" + String(mqttPort) + "' title='Port'></div>";
             html += "<div class='row'><span>" + translate("User (optional)") + "</span><input type='text' name='user' value='" + escapeHtmlText(mqttUser) + "' maxlength='63' autocomplete='off'></div>";
@@ -227,7 +446,36 @@
                     "<button type='submit' formaction='/mqtt/test'>" + translate("Send now") + "</button></form>";
             html += "<p><small>" + translate("Last result") + ": <b>" + escapeHtmlText(translate(mqttStatusText())) + "</b></small></p>";
             html += "<p><small>Topics: <code>" + escapeHtmlText(mqttPrefix) + "/" + escapeHtmlText(String(hostname)) + "/</code>"
-                    "info, ip, host, chip, display, version, time_ok, heap_kb, rssi, uptime_s</small></p>";
+                    "info, ip, host, chip, display, version, time_ok, heap_kb, rssi, uptime_s, tft, brightness, brightness_mode, window, set, cmd_result</small></p>";
+
+            // Alle Befehle mit Beispielwerten; beim Set die Namen der vorhandenen Sets
+            // All commands with example values; for the set the names of the existing sets
+
+            String setNames;
+            for (int i = 0; i < MAX_PRESETS; i++) {
+                if (presets[i].name.isEmpty() || presets[i].url.isEmpty()) continue;
+                if (setNames.length()) setNames += ", ";
+                setNames += String("<code>") + escapeHtmlText(presets[i].name) + "</code>";
+            }
+            const String cmdBase = escapeHtmlText(mqttPrefix) + "/" + escapeHtmlText(String(hostname)) + "/cmd/";
+            auto command = [](const char* name, const String& values, const char* effect) {
+                return String("<tr><td><code>") + name + "</code></td><td>" + values + "</td><td>" + translate(effect) + "</td></tr>";
+            };
+            html += "<style>.mq table{width:100%;margin:6px 0;font-size:.85rem;}.mq th,.mq td{padding:4px 6px;text-align:left;vertical-align:top;}"
+                    ".mq code{overflow-wrap:anywhere;}.mq td:first-child code{white-space:nowrap;}</style>";
+            html += "<hr><p><b>" + translate("Commands") + "</b><br><small><code>" + cmdBase + "</code>...</small></p>";
+            html += "<table><tr><th>" + translate("Command") + "</th><th>" + translate("Example values") + "</th><th>" + translate("Effect") + "</th></tr>";
+            html += command("status", "<code>1</code>", "Report the status now (any value)");
+            html += command("tft", "<code>ON</code>, <code>OFF</code>", "Display on or dark");
+            html += command("brightness", "<code>up</code>, <code>down</code>", "Brighter or darker by one step");
+            html += command("brightness", "<code>0</code>, <code>128</code>, <code>255</code>", "Fixed brightness");
+            html += command("brightness", "<code>auto</code>", "Back to the normal control");
+            html += command("window", "<code>7-21</code>, <code>22-6</code>", "Full brightness from-until (hours), is stored");
+            html += command("set", setNames.length() ? setNames : String("<code>Standard</code>"), "Apply the clock set with this name");
+            html += "</table>";
+            html += "<p><small>" + translate("Example") + ": <code>mosquitto_pub -h " + escapeHtmlText(mqttHost.length() ? mqttHost : String("192.168.0.70")) +
+                    " -t " + cmdBase + "tft -m OFF</code></small></p>";
+            if (!mqttCommands) html += "<p><small>" + translate("The clock only carries them out with \"Accept commands\" ticked") + ".</small></p>";
             html += "<p><small>API: <code>curl -d \"broker=192.168.0.70&amp;port=1883\" http://" + WiFi.localIP().toString() + "/api/mqtt</code></small></p>";
             html += "</div></body></html>";
             webserver.send(200, "text/html", html);
@@ -254,6 +502,7 @@
             if (port < 1 || port > 65535) port = 1883;
 
             preferences.putBool(PK_MQTT_ENABLED, webserver.hasArg("enabled"));
+            preferences.putBool(PK_MQTT_CMD, webserver.hasArg("commands"));
             preferences.putString(PK_MQTT_HOST, host);
             preferences.putUShort(PK_MQTT_PORT, (uint16_t)port);
             preferences.putString(PK_MQTT_USER, webserver.arg("user"));
@@ -279,7 +528,8 @@
                 host.replace("\\", "\\\\");
                 host.replace("\"", "\\\"");
                 webserver.send(code, "application/json", String("{\"broker\":\"") + host + "\",\"port\":" + String(mqttPort) +
-                                                         ",\"connected\":" + (mqttEnabled && mqttLastResult == "OK" ? "true" : "false") + "}");
+                                                         ",\"connected\":" + (mqttEnabled && mqttLastResult == "OK" ? "true" : "false") +
+                                                         ",\"commands\":" + (mqttCommands ? "true" : "false") + "}");
             };
             if (webserver.method() == HTTP_POST) {
                 if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
@@ -312,7 +562,15 @@
                         return;
                     }
                 }
-                if (webserver.hasArg("broker") || webserver.hasArg("port")) {
+                if (webserver.hasArg("commands")) {
+                    const String on = webserver.arg("commands");
+                    if (on != "0" && on != "1") {
+                        webserver.send(400, "application/json", "{\"error\":\"commands: 0 or 1\"}");
+                        return;
+                    }
+                    preferences.putBool(PK_MQTT_CMD, on == "1");
+                }
+                if (webserver.hasArg("broker") || webserver.hasArg("port") || webserver.hasArg("commands")) {
                     preferences.putString(PK_MQTT_HOST, host);
                     preferences.putUShort(PK_MQTT_PORT, (uint16_t)port);
                     loadMqttSettings();

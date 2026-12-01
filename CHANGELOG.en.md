@@ -5,6 +5,7 @@
 ## 2026-12-01
 
 ### Added
+- MQTT commands (checkbox "Accept commands", off by default): status on request, display on/off, brighter/dimmer, change the time window, apply a clock set by name (see API.en.md).
 - ESP32-S3-LCD-1.28 (round, 240 × 240): retro flip clock ("Flip clock" tab, starter set "Flipuhr"). Only the time by default, the date can be added.
 
 ### Changed

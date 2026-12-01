@@ -102,4 +102,20 @@ Wenn MQTT eingeschaltet ist (Seite „MQTT“), meldet die Uhr einmal nach dem S
 
 | Adresse | Methode | Parameter | Wirkung |
 |---|---|---|---|
-| `/api/mqtt` | GET, POST | `broker=<Name oder IP>` (höchstens 63 Zeichen) und/oder `port=1..65535` | Liest oder setzt nur Broker und Port; alle anderen MQTT-Einstellungen, WLAN und Topics bleiben. Fehlende Parameter bleiben unverändert, die Uhr meldet danach gleich neu. Antwort `{"broker":"…","port":N,"connected":true\|false}` (`connected` = die letzte Meldung ging durch); ungültige Werte geben 400 `{"error":"broker invalid"}` bzw. `{"error":"port invalid"}` und ändern nichts. Beispiel: `curl -d "broker=192.168.0.70" http://<ip>/api/mqtt` |
+| `/api/mqtt` | GET, POST | `broker=<Name oder IP>` (höchstens 63 Zeichen) und/oder `port=1..65535`, `commands=0\|1` | Liest oder setzt nur Broker, Port und den Befehlsempfang; alle anderen MQTT-Einstellungen, WLAN und Topics bleiben. Fehlende Parameter bleiben unverändert, die Uhr meldet danach gleich neu. Antwort `{"broker":"…","port":N,"connected":true\|false,"commands":true\|false}` (`connected` = die letzte Meldung ging durch); ungültige Werte geben 400 `{"error":"broker invalid"}` bzw. `{"error":"port invalid"}` und ändern nichts. Beispiel: `curl -d "broker=192.168.0.70" http://<ip>/api/mqtt` |
+
+### Befehle an die Uhr
+
+Mit dem Haken „Befehle empfangen“ auf der Seite „MQTT“ (ab Werk aus; auch per `/api/mqtt` mit `commands=1`) hält die Uhr eine Verbindung zum Broker offen und führt Befehle unter `<Basis-Topic>/<Hostname>/cmd/` aus. Jeder, der auf dem Broker senden darf, kann die Uhr damit steuern. Aufbewahrte (retained) Befehle ignoriert die Uhr.
+
+| Topic unter `cmd/` | Inhalt | Wirkung |
+|---|---|---|
+| `status` | beliebig | meldet den Status sofort |
+| `tft` | `ON`, `OFF` | Display ein oder aus (dunkel) |
+| `brightness` | `0`–`255`, `up`, `down`, `auto` | feste Helligkeit; `up`/`down` in Schritten von 25 (`down` bis 5); `auto` zurück zur normalen Regelung |
+| `window` | z. B. `7-21` | Zeitfenster der vollen Helligkeit (von-bis, Stunden 0–23), wird gespeichert |
+| `set` | Name eines Uhren Sets | ruft das Set auf (Leerzeichen wie Unterstriche, Groß-/Kleinschreibung egal) |
+
+Nach jedem Befehl meldet die Uhr ihren Status, darunter `tft`, `brightness`, `brightness_mode` (`auto`/`fixed`), `window`, `set` (aktives Set, sonst leer) und `cmd_result` (`OK` oder Fehlertext). Eine feste Helligkeit und „Display aus“ gelten bis zum Neustart.
+
+Beispiel: `mosquitto_pub -h <Broker> -t uhr4/<Hostname>/cmd/tft -m OFF`

@@ -52,6 +52,8 @@
     int presetPickCount() ; // Presets fuer die Touch-Auswahl / presets for the touch picker
     bool presetPickInfo(int pos, String& name, String& face, String& handSet, bool& active, uint16_t& hubColor, uint8_t& hubSize, bool& showSecond) ;
     void presetPickApply(int pos) ;
+    bool applyPresetByName(const String& name) ; // Uhren Set nach Name anwenden (MQTT) / apply a clock set by name (MQTT)
+    String activePresetName() ;                  // Name des aktiven Sets, sonst leer / name of the active set, else empty
     String sanitizeHostname(String input) ;
     void setupWebServer() ;
     String completeUploadName(const String& path, const String& uri) ;

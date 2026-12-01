@@ -102,4 +102,20 @@ If MQTT is switched on (page "MQTT"), the clock reports a JSON once after the st
 
 | Address | Method | Parameters | Effect |
 |---|---|---|---|
-| `/api/mqtt` | GET, POST | `broker=<name or IP>` (at most 63 characters) and/or `port=1..65535` | Reads or sets only the broker and port; all other MQTT settings, WiFi and topics stay. Missing parameters stay unchanged, the clock reports again right after. Answer `{"broker":"…","port":N,"connected":true\|false}` (`connected` = the last report went through); invalid values give 400 `{"error":"broker invalid"}` or `{"error":"port invalid"}` and change nothing. Example: `curl -d "broker=192.168.0.70" http://<ip>/api/mqtt` |
+| `/api/mqtt` | GET, POST | `broker=<name or IP>` (at most 63 characters) and/or `port=1..65535`, `commands=0\|1` | Reads or sets only the broker, port and the receiving of commands; all other MQTT settings, WiFi and topics stay. Missing parameters stay unchanged, the clock reports again right after. Answer `{"broker":"…","port":N,"connected":true\|false,"commands":true\|false}` (`connected` = the last report went through); invalid values give 400 `{"error":"broker invalid"}` or `{"error":"port invalid"}` and change nothing. Example: `curl -d "broker=192.168.0.70" http://<ip>/api/mqtt` |
+
+### Commands to the clock
+
+With the checkbox "Accept commands" on the page "MQTT" (off by default; also via `/api/mqtt` with `commands=1`) the clock keeps a connection to the broker open and carries out commands under `<base topic>/<host name>/cmd/`. Everyone who may publish on the broker can control the clock this way. Retained commands are ignored.
+
+| Topic under `cmd/` | Payload | Effect |
+|---|---|---|
+| `status` | anything | reports the status right away |
+| `tft` | `ON`, `OFF` | display on or off (dark) |
+| `brightness` | `0`–`255`, `up`, `down`, `auto` | fixed brightness; `up`/`down` in steps of 25 (`down` to 5); `auto` returns to the normal control |
+| `window` | e.g. `7-21` | time window of full brightness (from-until, hours 0–23), stored |
+| `set` | name of a clock set | applies the set (blanks like underscores, case does not matter) |
+
+After every command the clock reports its status, including `tft`, `brightness`, `brightness_mode` (`auto`/`fixed`), `window`, `set` (active set, else empty) and `cmd_result` (`OK` or an error text). A fixed brightness and "display off" last until the restart.
+
+Example: `mosquitto_pub -h <broker> -t uhr4/<host name>/cmd/tft -m OFF`

@@ -5,6 +5,7 @@
 ## 2026-12-01
 
 ### Hinzugefügt
+- MQTT-Befehle (Haken „Befehle empfangen“, ab Werk aus): Status auf Anfrage, Display ein/aus, heller/dunkler, Zeitfenster ändern, Uhren Set nach Name aufrufen (siehe API.md).
 - ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Ab Werk nur die Uhrzeit, das Datum ist zuschaltbar.
 
 ### Geändert

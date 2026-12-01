@@ -10,6 +10,7 @@
     void setupMqttRoutes();
 
     extern bool mqttEnabled;
+    extern bool mqttCommands; // Befehle ueber <Basis>/<Hostname>/cmd/... / commands via <base>/<host name>/cmd/...
     extern String mqttHost;
     extern String mqttLastResult;
     extern unsigned long mqttLastAttempt;

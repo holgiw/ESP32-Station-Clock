@@ -2222,6 +2222,40 @@
         DEBUG_PRINTLN("[PRESET] Selected preset " + presets[next].name);
     }
 
+    // Wie /api/setPreset: Leerzeichen zaehlen als Unterstrich, Gross-/Kleinschreibung egal
+    // Like /api/setPreset: blanks count as underscores, case does not matter
+
+    bool applyPresetByName(const String& name) {
+        String wanted = name;
+        wanted.replace(" ", "_");
+        for (int i = 0; i < MAX_PRESETS; i++) {
+            String have = presets[i].name;
+            have.replace(" ", "_");
+            const int q = presets[i].url.indexOf('?');
+            if (q < 0 || have.isEmpty() || !have.equalsIgnoreCase(wanted)) continue;
+            modeQuery = presets[i].url.substring(q + 1);
+            modeFromQuery = true;
+            applyModeArguments();
+            modeFromQuery = false;
+            modeQuery = "";
+            presetLastIndex = i;
+            DEBUG_PRINTLN("[PRESET] Selected preset " + presets[i].name);
+            return true;
+        }
+        return false;
+    }
+
+    String activePresetName() {
+        const std::vector<int> order = sortedPresetIndices();
+        for (int i : order) {
+            if (i == presetLastIndex && presetMatchesActive(presets[i])) return presets[i].name;
+        }
+        for (int i : order) {
+            if (presetMatchesActive(presets[i])) return presets[i].name;
+        }
+        return "";
+    }
+
     // HTML-Label fuer einen Rotationswert - "n.a." bei TFT_ROTATION_NA (siehe
     // isDisplayConnected() in display.cpp), sonst 0/90/180/270 Grad. Gemeinsam
     // genutzt von /status und /api/status.
