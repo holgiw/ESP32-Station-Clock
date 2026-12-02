@@ -9,11 +9,11 @@
 
 #if BOARD_WAVESHARE_S3_LCD4
 
-    constexpr uint32_t WORD_COLOR_DEFAULT = 0xFFF0D0;   // warmweiss als 0xRRGGBB / warm white as 0xRRGGBB
-    constexpr uint8_t WORD_DIM_DEFAULT = 14;
+    constexpr uint32_t WORD_COLOR_DEFAULT = 0xFFFFFF;   // weiss als 0xRRGGBB / white as 0xRRGGBB
+    constexpr uint8_t WORD_DIM_DEFAULT = 15;
     constexpr uint8_t WORD_DIM_MAX = 60;                // darueber kaum noch von den leuchtenden zu trennen / above hardly distinct from lit ones
     constexpr uint8_t WORD_FONT_COUNT = 4;
-    constexpr uint16_t WORD_FADE_DEFAULT = 800;         // Dauer der Ueberblendung in ms / duration of the cross-fade in ms
+    constexpr uint16_t WORD_FADE_DEFAULT = 1500;        // Dauer der Ueberblendung in ms / duration of the cross-fade in ms
     constexpr uint16_t WORD_FADE_MAX = 3000;
     constexpr const char* WORD_BG_PATH = "/wordbg.bmp"; // Hintergrundbild 480x480 / background picture 480x480
 
@@ -24,6 +24,7 @@
     extern uint16_t wordClockFade;  // Ueberblendung beim Wechsel in ms, 0 = aus / cross-fade on a change in ms, 0 = off
     extern uint32_t wordClockColor; // Farbe der leuchtenden Buchstaben, 0xRRGGBB / colour of the lit letters, 0xRRGGBB
     extern uint32_t wordClockBg;    // Hintergrundfarbe, 0xRRGGBB / background colour, 0xRRGGBB
+    extern bool wordClockExact;     // true = Uhrzeit auf die Minute genau, Buchstaben wechseln / true = time to the minute, letters change
     extern bool wordClockUseImage;  // Bild statt Hintergrundfarbe / picture instead of the background colour
 
     const char* wordClockFontName(uint8_t index);

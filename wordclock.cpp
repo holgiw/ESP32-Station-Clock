@@ -3,13 +3,14 @@
 #if BOARD_WAVESHARE_S3_LCD4
 
     bool wordClockEnabled = false;
-    uint8_t wordClockStyle = 0;
+    uint8_t wordClockStyle = 1;
     uint8_t wordClockFont = 0;
     uint8_t wordClockDim = WORD_DIM_DEFAULT;
     uint16_t wordClockFade = WORD_FADE_DEFAULT;
     uint32_t wordClockColor = WORD_COLOR_DEFAULT;
     uint32_t wordClockBg = 0;
     bool wordClockUseImage = false;
+    bool wordClockExact = false;
 
     namespace {
 
@@ -21,12 +22,13 @@
             uint16_t fade;
             uint32_t color, bg;
             bool useImage;
+            bool exact;
         };
 
         WordLook look = {}; // gilt fuer das Zeichnen / applies to drawing
 
         WordLook currentLook() {
-            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockUseImage };
+            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockUseImage, wordClockExact };
         }
 
         // Werte aus der Set-Abfrage, fehlende wie aktuell eingestellt
@@ -53,6 +55,8 @@
             bool found = false;
             const String image = queryParamValue(query, "wordImage", &found);
             if (found) w.useImage = image == "1" || image.equalsIgnoreCase("true");
+            const String exact = queryParamValue(query, "wordExact", &found);
+            if (found) w.exact = exact == "1" || exact.equalsIgnoreCase("true");
             return w;
         }
 
@@ -206,6 +210,199 @@
             if (step == 0) light(mask, E_OCLOCK);
         }
 
+        // ---- Exakte Uhrzeit: der Text wird jede Minute neu ins Raster gelegt, die uebrigen Felder zeigen feste Fuellbuchstaben ----
+        // ---- Exact time: the text is laid into the grid anew every minute, the other cells show fixed filler letters ----
+
+        char exactRows[ROWS][COLS + 1];
+        constexpr int MAX_PIECES = 10;
+
+        // kind: 0 = fliesst in der Zeile, 1 = neue Zeile, ganz links (Stunde, Minute, Anfang eines zusammengesetzten Wortes),
+        // 2 = neue Zeile, rechtsbuendig (Rest eines zusammengesetzten Wortes, UHR),
+        // 3 = ganz rechts in der Zeile des Wortes davor (UND), passt es dort nicht, in der naechsten Zeile
+        // kind: 0 = flows along the row, 1 = new row, far left (hour, minute, start of a compound word),
+        // 2 = new row, right-aligned (rest of a compound word, UHR),
+        // 3 = far right in the row of the word before (UND), in the next row if it does not fit there
+
+        struct Piece { const char* text; uint8_t kind; };
+
+        const char* const DE_UNIT[10] = { "NULL", "EINS", "ZWEI", "DREI", "VIER", "FuNF", "SECHS", "SIEBEN", "ACHT", "NEUN" };
+        const char* const DE_ONES[10] = { "", "EIN", "ZWEI", "DREI", "VIER", "FuNF", "SECHS", "SIEBEN", "ACHT", "NEUN" }; // vor "UND" / before "UND"
+        const char* const DE_TEEN[10] = { "ZEHN", "ELF", "ZWoLF", "DREIZEHN", "VIERZEHN", "FuNFZEHN", "SECHZEHN", "SIEBZEHN", "ACHTZEHN", "NEUNZEHN" };
+        const char* const DE_TENS[4] = { "ZWANZIG", "DREISSIG", "VIERZIG", "FuNFZIG" };
+        const char* const EN_UNIT[10] = { "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE" };
+        const char* const EN_TEEN[10] = { "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN" };
+        const char* const EN_TENS[4] = { "TWENTY", "THIRTY", "FORTY", "FIFTY" };
+
+        // Zahl 0-59 als Woerter (Teile, die in eine Zeile passen) anhaengen; hour: "EIN" statt "EINS"
+        // Append a number 0-59 as words (pieces that fit into one row); hour: "EIN" instead of "EINS"
+
+        int addNumber(Piece* out, int n, int count, bool hour) {
+            if (german()) {
+                if (n < 10) out[count++] = { (hour && n == 1) ? "EIN" : DE_UNIT[n], 1 };
+                else if (n < 20) out[count++] = { DE_TEEN[n - 10], 1 };
+                else if (n % 10) {
+                    out[count++] = { DE_ONES[n % 10], 1 };
+                    out[count++] = { "UND", 3 };
+                    out[count++] = { DE_TENS[n / 10 - 2], 2 };
+                }
+                else out[count++] = { DE_TENS[n / 10 - 2], 1 };
+            }
+            else if (n < 10) out[count++] = { EN_UNIT[n], 1 };
+            else if (n < 20) out[count++] = { EN_TEEN[n - 10], 1 };
+            else {
+                out[count++] = { EN_TENS[n / 10 - 2], 1 };
+                if (n % 10) out[count++] = { EN_UNIT[n % 10], 0 };
+            }
+            return count;
+        }
+
+        // Alle Felder mit den Buchstaben des festen Rasters; nur die Woerter der Uhrzeit aendern sich
+        // All cells with the letters of the fixed grid; only the words of the time change
+
+        void fillExact() {
+            const char* const* grid = german() ? GRID_DE : GRID_EN;
+            for (int row = 0; row < ROWS; row++) {
+                for (int col = 0; col < COLS; col++) exactRows[row][col] = grid[row][col];
+                exactRows[row][COLS] = 0;
+            }
+
+            // Passive Buchstaben, senkrecht am rechten Rand / passive letters, vertical at the right edge
+            exactRows[1][COLS - 1] = 'H';
+            exactRows[2][COLS - 1] = 'O';
+            exactRows[3][COLS - 1] = 'W';
+            exactRows[4][COLS - 1] = 'L';
+        }
+
+        // Lage der Woerter [from, to) eines Blocks, das erste in Spalte col0: Zeile (ab 0) und Spalte je Wort; Rueckgabe: Zeilenzahl
+        // Position of the words [from, to) of a block, the first one in column col0: row (from 0) and column per word; returns the row count
+
+        int layoutBlock(const Piece* piece, int from, int to, int col0, uint8_t* lineOf, uint8_t* colOf) {
+            int line = 0, used = 0;
+            bool closed = false; // Zeile endet mit einem rechtsbuendigen Wort / row ends with a right-aligned word
+            for (int i = from; i < to; i++) {
+                const int len = (int)strlen(piece[i].text);
+                const int kind = piece[i].kind;
+                const bool right = kind == 2 || kind == 3;
+                int col = col0;
+                if (i > from) {
+                    const bool fits = kind == 3 ? used < COLS - len : (kind == 0 && used + 1 + len <= COLS);
+                    if (closed || !fits) {
+                        line++;
+                        used = 0;
+                    }
+                    col = right ? COLS - len : (used == 0 ? 0 : used + 1);
+                }
+                lineOf[i] = line;
+                colOf[i] = col;
+                used = col + len;
+                closed = right;
+            }
+            return line + 1;
+        }
+
+        struct ExactOption { int8_t row; uint8_t col0, size; int32_t score; };
+        constexpr int MAX_OPTIONS = 48;
+
+        void buildExact(uint16_t (&mask)[ROWS], int hour, int minute) {
+            Piece piece[MAX_PIECES];
+            int count = 0;
+            piece[count++] = { german() ? "ES" : "IT", 0 };
+            piece[count++] = { german() ? "IST" : "IS", 0 };
+            count = addNumber(piece, german() ? hour % 24 : (hour % 12 == 0 ? 12 : hour % 12), count, true); // englisch: 12 Stunden / English: 12 hours
+            if (german()) {
+                piece[count++] = { "UHR", 2 };
+                if (minute > 0) count = addNumber(piece, minute, count, false);
+            }
+            else if (minute == 0) piece[count++] = { "OCLOCK", 2 };
+            else {
+                if (minute < 10) piece[count++] = { "OH", 1 };
+                count = addNumber(piece, minute, count, false);
+            }
+
+            // Bloecke: Stunde mit UHR, Minute usw.; jeder Block steht in aufeinanderfolgenden Zeilen. Gewaehlt werden Zeile und
+            // Spalte so, dass moeglichst wenige Buchstaben des festen Rasters ueberschrieben werden (Woerter, die dort schon
+            // stehen, leuchten an ihrem Platz); bei gleicher Zahl moeglichst gleichmaessig ueber die Hoehe verteilt.
+            // Blocks: hour with UHR, minute etc.; each block takes consecutive rows. Row and column are chosen so that as few
+            // letters of the fixed grid as possible are overwritten (words already there light up in place); with the same
+            // number as evenly spread over the height as possible.
+
+            fillExact();
+            const char* const* grid = german() ? GRID_DE : GRID_EN;
+            const int lastRow = german() ? ROWS - 1 : ROWS - 2; // englisch: letzte Zeile fuer AM/PM / English: last row for AM/PM
+            int starts[MAX_PIECES + 1], blocks = 0;
+            for (int i = 0; i < count; i++) {
+                if (i == 0 || piece[i].kind == 1) starts[blocks++] = i;
+            }
+            starts[blocks] = count;
+
+            static uint8_t lineOf[MAX_PIECES], colOf[MAX_PIECES];
+            static ExactOption option[MAX_PIECES][MAX_OPTIONS];
+            static int optionCount[MAX_PIECES];
+            static int32_t best[MAX_PIECES][MAX_OPTIONS];
+            static int8_t before[MAX_PIECES][MAX_OPTIONS];
+
+            for (int b = 0; b < blocks; b++) {
+                optionCount[b] = 0;
+                const int from = starts[b], to = starts[b + 1];
+                const int firstLen = (int)strlen(piece[from].text);
+                for (int row = 0; row <= lastRow; row++) {
+                    for (int col0 = 0; col0 + firstLen <= COLS; col0++) {
+                        if (col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
+                        const int size = layoutBlock(piece, from, to, col0, lineOf, colOf);
+                        if (row + size - 1 > lastRow || optionCount[b] >= MAX_OPTIONS) continue;
+                        int changed = 0;
+                        for (int i = from; i < to; i++) {
+                            for (int k = 0; piece[i].text[k]; k++) {
+                                if (exactRows[row + lineOf[i]][colOf[i] + k] != piece[i].text[k]) changed++;
+                            }
+                        }
+                        const int ideal = blocks == 1 ? 0 : b * (lastRow - (size - 1)) / (blocks - 1);
+                        option[b][optionCount[b]++] = { (int8_t)row, (uint8_t)col0, (uint8_t)size, (int32_t)(changed * 1000 + (row - ideal) * (row - ideal)) };
+                    }
+                }
+            }
+
+            // Beste Reihenfolge ohne Ueberlappung (Zeilen aufsteigend) / best order without overlap (rows ascending)
+
+            constexpr int32_t NONE = 0x3FFFFFFF;
+            for (int b = 0; b < blocks; b++) {
+                for (int k = 0; k < optionCount[b]; k++) {
+                    best[b][k] = b == 0 ? option[b][k].score : NONE;
+                    before[b][k] = -1;
+                    for (int q = 0; b > 0 && q < optionCount[b - 1]; q++) {
+                        if (best[b - 1][q] == NONE || option[b - 1][q].row + option[b - 1][q].size > option[b][k].row) continue;
+                        if (best[b - 1][q] + option[b][k].score < best[b][k]) {
+                            best[b][k] = best[b - 1][q] + option[b][k].score;
+                            before[b][k] = (int8_t)q;
+                        }
+                    }
+                }
+            }
+            int pick = -1;
+            for (int k = 0; k < optionCount[blocks - 1]; k++) {
+                if (best[blocks - 1][k] != NONE && (pick < 0 || best[blocks - 1][k] < best[blocks - 1][pick])) pick = k;
+            }
+            for (int b = blocks - 1; b >= 0 && pick >= 0; b--) {
+                const ExactOption& o = option[b][pick];
+                layoutBlock(piece, starts[b], starts[b + 1], o.col0, lineOf, colOf);
+                for (int i = starts[b]; i < starts[b + 1]; i++) {
+                    const int row = o.row + lineOf[i], len = (int)strlen(piece[i].text);
+                    for (int k = 0; k < len; k++) exactRows[row][colOf[i] + k] = piece[i].text[k];
+                    for (int k = 0; k < len; k++) mask[row] |= (uint16_t)(1u << (colOf[i] + k));
+                }
+                pick = before[b][pick];
+            }
+
+            // Englisch: AM bzw. PM ganz rechts unten, davor bleibt ein Feld mit dem Buchstaben des Rasters
+            // English: AM or PM at the bottom right, one cell with the grid letter stays before it
+
+            if (!german()) {
+                exactRows[ROWS - 1][COLS - 2] = hour < 12 ? 'A' : 'P';
+                exactRows[ROWS - 1][COLS - 1] = 'M';
+                mask[ROWS - 1] |= (uint16_t)(3u << (COLS - 2));
+            }
+        }
+
         uint16_t rgbTo565(uint32_t rgb) {
             return (uint16_t)(((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F));
         }
@@ -252,7 +449,7 @@
                 for (int col = 0; col < COLS; col++) {
                     if (((mask[row] >> col) & 1) != (lit ? 1 : 0)) continue;
                     const int x = (int)(X0 + col * DX + 0.5f);
-                    char c = grid[row][col];
+                    char c = look.exact ? exactRows[row][col] : grid[row][col];
                     const bool umlaut = c == 'u' || c == 'o';
                     if (umlaut) c = (char)toupper(c);
                     const char text[2] = { c, 0 };
@@ -299,7 +496,11 @@
 
         void drawPicture(LGFX_Sprite& s, int hour, int minute, bool timeKnown) {
             uint16_t mask[ROWS] = {};
-            if (timeKnown) {
+            if (look.exact) {
+                if (timeKnown) buildExact(mask, hour, minute);
+                else fillExact();
+            }
+            else if (timeKnown) {
                 if (german()) phraseGerman(mask, hour, minute);
                 else phraseEnglish(mask, hour, minute);
             }
@@ -313,7 +514,7 @@
             // 1 to 4 minutes since the last five-minute step: dots in the corners, clockwise from top left
 
             const int dots[4][2] = { { 14, 14 }, { 465, 14 }, { 465, 465 }, { 14, 465 } };
-            for (int i = 0; timeKnown && i < minute % 5; i++) s.fillSmoothCircle(dots[i][0], dots[i][1], 6, on);
+            for (int i = 0; timeKnown && !look.exact && i < minute % 5; i++) s.fillSmoothCircle(dots[i][0], dots[i][1], 6, on);
 
             if (!timeKnown) {
                 s.setFont(&fonts::DejaVu18);
@@ -422,7 +623,7 @@
         char colours[40];
         snprintf(colours, sizeof(colours), "&wordColor=%06lX&wordBg=%06lX", (unsigned long)w.color, (unsigned long)w.bg);
         return "wordClock=true&wordStyle=" + String(w.style) + "&wordFont=" + String(w.font) +
-               colours + "&wordImage=" + (w.useImage ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
+               colours + "&wordImage=" + (w.useImage ? "true" : "false") + "&wordExact=" + (w.exact ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
     }
 
     String wordClockPresetParams() {
@@ -430,7 +631,7 @@
     }
 
     String wordClockStarterParams() {
-        return presetParams({ 0, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, false });
+        return presetParams({ 1, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, false, false });
     }
 
     bool wordClockQueryIsWord(const String& query) {
@@ -442,7 +643,7 @@
         if (!wordClockEnabled) return false;
         const WordLook a = lookFromQuery(query), b = currentLook();
         return a.style == b.style && a.font == b.font && a.dim == b.dim && a.fade == b.fade &&
-               a.color == b.color && a.bg == b.bg && a.useImage == b.useImage;
+               a.color == b.color && a.bg == b.bg && a.useImage == b.useImage && a.exact == b.exact;
     }
 
     bool wordClockThumb(const String& query, int size, uint16_t* dest) {
@@ -480,7 +681,7 @@
 
     void loadWordClockSettings() {
         wordClockEnabled = preferences.getBool(PK_WORD_CLOCK, false);
-        wordClockStyle = preferences.getUChar(PK_WORD_STYLE, 0) == 1 ? 1 : 0;
+        wordClockStyle = preferences.getUChar(PK_WORD_STYLE, 1) == 0 ? 0 : 1;
         wordClockFont = preferences.getUChar(PK_WORD_FONT, 0);
         if (wordClockFont >= WORD_FONT_COUNT) wordClockFont = 0;
         wordClockDim = min(preferences.getUChar(PK_WORD_DIM, WORD_DIM_DEFAULT), WORD_DIM_MAX);
@@ -488,6 +689,7 @@
         wordClockColor = preferences.getUInt(PK_WORD_COLOR, WORD_COLOR_DEFAULT) & 0xFFFFFF;
         wordClockBg = preferences.getUInt(PK_WORD_BG, 0) & 0xFFFFFF;
         wordClockUseImage = preferences.getBool(PK_WORD_IMAGE, false);
+        wordClockExact = preferences.getBool(PK_WORD_EXACT, false);
     }
 
     void saveWordClockSettings() {
@@ -507,6 +709,7 @@
         preferences.putUInt(PK_WORD_COLOR, wordClockColor);
         preferences.putUInt(PK_WORD_BG, wordClockBg);
         preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
+        preferences.putBool(PK_WORD_EXACT, wordClockExact);
 
         if (wordClockEnabled) {
             flipClockOff(); // nur eine Anzeigeart / only one display mode

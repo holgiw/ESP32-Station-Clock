@@ -5,6 +5,7 @@
 ## 2026-12-01
 
 ### Hinzugefügt
+- Wortuhr: Anzeige umschaltbar zwischen dem festen Raster und „Exakte Uhrzeit“ (z. B. ACHTZEHN UHR NEUNZEHN, deutsch und englisch); die Wörter werden jede Minute neu ins Raster gelegt (Stunde links, „UHR“ rechts, darunter die Minute), die übrigen Felder zeigen die Buchstaben des festen Rasters. Es werden möglichst wenige Buchstaben geändert; Wörter, die im Raster schon stehen, leuchten an ihrem Platz. Englisch mit 12 Stunden und AM/PM unten rechts. Auch per Uhren Set und API (`wordExact`).
 - ESP32-S3-Touch-LCD-4: Der Dateimanager zeigt bei eingelegter SD-Karte deren Ordner und Dateien (ansehen, umbenennen, löschen); MQTT meldet SD-Karte und Bilderzahl und setzt die Eigenschaften des Bilderrahmens.
 - ESP32-S3-Touch-LCD-4: Bilderrahmen-Modus (Tab „Bilderrahmen“, Start-Sets „Bilderrahmen“ und „Bilderrahmen_Synology“, MQTT-Befehl `frame`): JPEG-Bilder von der SD-Karte oder vom Synology-Skript `zufallsbild.sh`, mit Bildunterschrift und zuschaltbarer Uhrzeit; ein Tipp lädt das nächste Bild. Skript und Anleitung für die Synology liegen im Ordner `synology/`. Ordner auf der SD-Karte lassen sich auswählen; mehrere Fotos oder ganze Ordner lassen sich hochladen.
 - Vorschau: Das Umklappen der Flip-Uhr und das Aufblenden der Wortuhr sind auch im Browser zu sehen.
@@ -12,7 +13,8 @@
 - ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Ab Werk nur die Uhrzeit, das Datum ist zuschaltbar.
 
 ### Geändert
-- Wortuhr englisch: Die Anzeige von AM/PM entfällt; die letzte Zeile lautet immer „TEN OCLOCK“, der Haken „Show AM/PM“ und der Parameter `wordAmPm` sind weg.
+- Wortuhr: Neue Standardwerte: Sprechweise „Viertel / Dreiviertel“, Buchstabenfarbe weiß, dunkle Buchstaben 15 %, Aufblenden 1500 ms (gilt für neue Einstellungen und das Start-Set „Wortuhr“).
+- Wortuhr englisch, festes Raster: Die Anzeige von AM/PM entfällt; die letzte Zeile lautet immer „TEN OCLOCK“, der Haken „Show AM/PM“ und der Parameter `wordAmPm` sind weg.
 - Wortuhr deutsch: :20 heißt jetzt „zehn vor halb“ (statt „zwanzig nach“), :40 „zehn nach halb“ (statt „zwanzig vor“).
 - ESP32-S3-Touch-LCD-4: Beim Zurückschalten von Wortuhr oder Flip-Uhr auf die Analoguhr stehen die Zeiger sofort auf der Uhrzeit, statt von der alten Stellung aus hinzulaufen.
 - README, CHANGELOG, CONTRIBUTING, API und die Anleitung zur ersten Inbetriebnahme: Die englische Fassung steht jeweils in einer eigenen Datei `*.en.md`;

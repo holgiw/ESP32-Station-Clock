@@ -2070,13 +2070,14 @@
    
 #if BOARD_WAVESHARE_S3_LCD4
         if (modeHasArg("wordClock") || modeHasArg("wordStyle") || modeHasArg("wordColor") || modeHasArg("wordBg") || modeHasArg("wordImage") ||
-            modeHasArg("wordDim") || modeHasArg("wordFont") || modeHasArg("wordFade")) {
+            modeHasArg("wordDim") || modeHasArg("wordFont") || modeHasArg("wordFade") || modeHasArg("wordExact")) {
             auto on = [](const String& v) { return v == "1" || v.equalsIgnoreCase("true"); };
             if (modeHasArg("wordClock")) wordClockEnabled = on(modeArg("wordClock"));
             if (modeHasArg("wordStyle")) wordClockStyle = modeArg("wordStyle").toInt() == 1 ? 1 : 0;
             if (modeHasArg("wordColor")) wordClockColor = strtoul(modeArg("wordColor").c_str(), NULL, 16) & 0xFFFFFF;
             if (modeHasArg("wordBg")) wordClockBg = strtoul(modeArg("wordBg").c_str(), NULL, 16) & 0xFFFFFF;
             if (modeHasArg("wordImage")) wordClockUseImage = on(modeArg("wordImage"));
+            if (modeHasArg("wordExact")) wordClockExact = on(modeArg("wordExact"));
             if (modeHasArg("wordDim")) wordClockDim = (uint8_t)constrain(modeArg("wordDim").toInt(), 0L, (long)WORD_DIM_MAX);
             if (modeHasArg("wordFont")) wordClockFont = (uint8_t)constrain(modeArg("wordFont").toInt(), 0L, (long)WORD_FONT_COUNT - 1);
             if (modeHasArg("wordFade")) wordClockFade = (uint16_t)constrain(modeArg("wordFade").toInt(), 0L, (long)WORD_FADE_MAX);
@@ -2597,6 +2598,7 @@
         if (pictureFrameActive()) chunk += "<li><b>pictureFrame</b>: " + pictureFrameStatus() + ", " + String(pf.interval) + " s</li>";
         if (wordClockEnabled) {
             if (currentLanguage == "de") chunk += "<li><b>wordStyle</b>: " + String(wordClockStyle == 0 ? "Viertel nach / Viertel vor" : "Viertel / Dreiviertel") + "</li>";
+            chunk += "<li><b>wordExact</b>: " + String(wordClockExact ? "true" : "false") + "</li>";
             chunk += "<li><b>wordFont</b>: " + String(wordClockFontName(wordClockFont)) + "</li>";
             chunk += "<li><b>wordColor</b>: " + rgb(wordClockColor) + "</li>";
             chunk += "<li><b>wordBackground</b>: " + (wordClockUseImage && LittleFS.exists(WORD_BG_PATH) ? String(WORD_BG_PATH) : rgb(wordClockBg)) + "</li>";
@@ -3695,6 +3697,7 @@
             wordClockColor = color("wordColor", wordClockColor);
             wordClockBg = color("wordBg", wordClockBg);
             wordClockUseImage = webserver.hasArg("wordImage");
+            if (webserver.hasArg("wordExact")) wordClockExact = webserver.arg("wordExact").toInt() == 1;
             saveWordClockSettings();
             redirectTo("/?tab=wortuhr&msg=Settings%20saved");
             });
@@ -6600,6 +6603,11 @@
                 const String colorStyle = "style='width:80px;height:2.6rem;padding:2px;vertical-align:middle;'";
 
                 chunk += checkboxRow("wordClock", wordClockEnabled, translate("Word clock"), translate("Shows the time in words instead of the clock face. Clock sets switch between both"));
+                chunk += "<div>" + translate("Word clock display") + " " + infoTip(translate("Fixed letter grid as before, or the exact time (e.g. IT IS EIGHTEEN OCLOCK NINETEEN), laid into the grid anew every minute"));
+                chunk += "<br><select name='wordExact'>";
+                chunk += String("<option value='0'") + (!wordClockExact ? " selected" : "") + ">" + translate("Fixed letter grid") + "</option>";
+                chunk += String("<option value='1'") + (wordClockExact ? " selected" : "") + ">" + translate("Exact time") + "</option>";
+                chunk += "</select></div>";
                 if (currentLanguage == "de") { // die Sprechweise gibt es nur im Deutschen / the phrasing exists only in German
                     chunk += "<div>" + translate("Phrasing") + " " + infoTip(translate("How quarter past and quarter to are said in the German word clock"));
                     chunk += "<br><select name='wordStyle'>";
