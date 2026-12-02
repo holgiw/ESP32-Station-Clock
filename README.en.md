@@ -21,6 +21,7 @@ uhr4 shows the time as a clock face with hands on a TFT display. The hardware is
 <tr>
 <td align="center" valign="top"><img src="pictures/s3-480-flipclock.png" alt="Flip clock with date" width="220"><br><sub>S3 480 × 480 – flip clock</sub></td>
 <td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analog clock on a round display" width="150"><br><sub>S3 round, 1.28″ – analog clock</sub></td>
+<td align="center" valign="top"><img src="pictures/s3-480-wortuhr-exakt.png" alt="German word clock with exact time" width="220"><br><sub>S3 480 × 480 – word clock, exact time</sub></td>
 </tr>
 </table>
 

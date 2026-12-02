@@ -21,6 +21,7 @@ uhr4 zeigt die Uhrzeit als Zifferblatt mit Zeigern auf einem TFT-Display. Die Ha
 <tr>
 <td align="center" valign="top"><img src="pictures/s3-480-flipclock.png" alt="Flip-Uhr mit Datum" width="220"><br><sub>S3 480 × 480 – Flip-Uhr</sub></td>
 <td align="center" valign="top"><img src="pictures/s3-round-analog.png" alt="Analoguhr auf rundem Display" width="150"><br><sub>S3 rund, 1,28″ – Analoguhr</sub></td>
+<td align="center" valign="top"><img src="pictures/s3-480-wortuhr-exakt.png" alt="Deutsche Wortuhr mit exakter Uhrzeit" width="220"><br><sub>S3 480 × 480 – Wortuhr, exakte Uhrzeit</sub></td>
 </tr>
 </table>
 
