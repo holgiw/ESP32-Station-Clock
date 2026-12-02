@@ -52,7 +52,6 @@
     constexpr const char* PK_WORD_COLOR        = "wordColor";
     constexpr const char* PK_WORD_BG           = "wordBg";
     constexpr const char* PK_WORD_IMAGE        = "wordImage";
-    constexpr const char* PK_WORD_AMPM         = "wordAmPm"; // AM/PM der englischen Wortuhr / AM/PM of the English word clock
     constexpr const char* PK_WORD_DIM          = "wordDim";
     constexpr const char* PK_WORD_FONT         = "wordFont";
     constexpr const char* PK_WORD_FADE         = "wordFade";

@@ -12,6 +12,7 @@
 - ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Ab Werk nur die Uhrzeit, das Datum ist zuschaltbar.
 
 ### Geändert
+- Wortuhr englisch: Die Anzeige von AM/PM entfällt; die letzte Zeile lautet immer „TEN OCLOCK“, der Haken „Show AM/PM“ und der Parameter `wordAmPm` sind weg.
 - Wortuhr deutsch: :20 heißt jetzt „zehn vor halb“ (statt „zwanzig nach“), :40 „zehn nach halb“ (statt „zwanzig vor“).
 - ESP32-S3-Touch-LCD-4: Beim Zurückschalten von Wortuhr oder Flip-Uhr auf die Analoguhr stehen die Zeiger sofort auf der Uhrzeit, statt von der alten Stellung aus hinzulaufen.
 - README, CHANGELOG, CONTRIBUTING, API und die Anleitung zur ersten Inbetriebnahme: Die englische Fassung steht jeweils in einer eigenen Datei `*.en.md`;

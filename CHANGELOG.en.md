@@ -12,6 +12,7 @@
 - ESP32-S3-LCD-1.28 (round, 240 × 240): retro flip clock ("Flip clock" tab, starter set "Flipuhr"). Only the time by default, the date can be added.
 
 ### Changed
+- English word clock: AM/PM is gone; the last row always reads "TEN OCLOCK", the checkbox "Show AM/PM" and the parameter `wordAmPm` are removed.
 - German word clock: :20 now reads "zehn vor halb" (instead of "zwanzig nach"), :40 "zehn nach halb" (instead of "zwanzig vor").
 - ESP32-S3-Touch-LCD-4: when switching back from the word clock or flip clock to the analog clock, the hands are on the time right away instead of moving there from their old position.
 - README, CHANGELOG, CONTRIBUTING, API and the first start guide: the English version is in a separate `*.en.md` file each; the file

@@ -25,7 +25,6 @@
     extern uint32_t wordClockColor; // Farbe der leuchtenden Buchstaben, 0xRRGGBB / colour of the lit letters, 0xRRGGBB
     extern uint32_t wordClockBg;    // Hintergrundfarbe, 0xRRGGBB / background colour, 0xRRGGBB
     extern bool wordClockUseImage;  // Bild statt Hintergrundfarbe / picture instead of the background colour
-    extern bool wordClockAmPm;      // nur englisch: AM/PM anzeigen, ab Werk aus / English only: show AM/PM, off by default
 
     const char* wordClockFontName(uint8_t index);
     void loadWordClockSettings();

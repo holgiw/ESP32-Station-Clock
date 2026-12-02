@@ -10,7 +10,6 @@
     uint32_t wordClockColor = WORD_COLOR_DEFAULT;
     uint32_t wordClockBg = 0;
     bool wordClockUseImage = false;
-    bool wordClockAmPm = false;
 
     namespace {
 
@@ -22,13 +21,12 @@
             uint16_t fade;
             uint32_t color, bg;
             bool useImage;
-            bool amPm;
         };
 
         WordLook look = {}; // gilt fuer das Zeichnen / applies to drawing
 
         WordLook currentLook() {
-            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockUseImage, wordClockAmPm };
+            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockUseImage };
         }
 
         // Werte aus der Set-Abfrage, fehlende wie aktuell eingestellt
@@ -55,8 +53,6 @@
             bool found = false;
             const String image = queryParamValue(query, "wordImage", &found);
             if (found) w.useImage = image == "1" || image.equalsIgnoreCase("true");
-            const String amPm = queryParamValue(query, "wordAmPm", &found);
-            if (found) w.amPm = amPm == "1" || amPm.equalsIgnoreCase("true");
             return w;
         }
 
@@ -104,13 +100,8 @@
             "FOURFIVETWO",
             "EIGHTELEVEN",
             "SEVENTWELVE",
-            "TENOCLOCKAM" // am Mittag wird das A zum P / at noon the A turns into a P
+            "TENSEOCLOCK"
         };
-
-        // Letzte Zeile ohne AM/PM: TEN und OCLOCK mit Abstand
-        // Last row without AM/PM: TEN and OCLOCK with a gap
-
-        const char* const GRID_EN_LAST_PLAIN = "TENSEOCLOCK";
 
         struct Word { uint8_t row, col, len; };
 
@@ -132,8 +123,7 @@
 
         constexpr Word E_IT = { 0, 0, 2 }, E_IS = { 0, 3, 2 }, E_A = { 1, 0, 1 }, E_QUARTER = { 1, 2, 7 };
         constexpr Word E_TWENTY = { 2, 0, 6 }, E_M_FIVE = { 2, 6, 4 }, E_HALF = { 3, 0, 4 }, E_M_TEN = { 3, 5, 3 };
-        constexpr Word E_TO = { 3, 9, 2 }, E_PAST = { 4, 0, 4 }, E_OCLOCK = { 9, 3, 6 }, E_AMPM = { 9, 9, 2 };
-        constexpr Word E_OCLOCK_PLAIN = { 9, 5, 6 }; // ohne AM/PM / without AM/PM
+        constexpr Word E_TO = { 3, 9, 2 }, E_PAST = { 4, 0, 4 }, E_OCLOCK = { 9, 5, 6 };
 
         // Englische Stundenworte, Index 0 = twelve
         // English hour words, index 0 = twelve
@@ -201,7 +191,6 @@
             const int part = step <= 6 ? step : 12 - step; // Fuenferschritte Abstand zur vollen Stunde / five-minute steps to the full hour
             light(mask, E_IT);
             light(mask, E_IS);
-            if (look.amPm) light(mask, E_AMPM);
             switch (part) {
                 case 1: light(mask, E_M_FIVE); break;
                 case 2: light(mask, E_M_TEN); break;
@@ -214,7 +203,7 @@
             if (step >= 1 && step <= 6) light(mask, E_PAST);
             if (step > 6) { light(mask, E_TO); hour++; }
             light(mask, E_HOURS[hour % 12]);
-            if (step == 0) light(mask, look.amPm ? E_OCLOCK : E_OCLOCK_PLAIN);
+            if (step == 0) light(mask, E_OCLOCK);
         }
 
         uint16_t rgbTo565(uint32_t rgb) {
@@ -248,8 +237,6 @@
             return bgImage;
         }
 
-        bool afternoon = false; // nur englisch: PM statt AM am Ende der letzten Zeile / English only: PM instead of AM at the end of the last row
-
         // Zeichnet die Buchstaben, die leuchten (lit = true) bzw. dunkel sind, in der Farbe color
         // Draws the letters which are lit (lit = true) or dark in the given colour
 
@@ -266,10 +253,6 @@
                     if (((mask[row] >> col) & 1) != (lit ? 1 : 0)) continue;
                     const int x = (int)(X0 + col * DX + 0.5f);
                     char c = grid[row][col];
-                    if (!german() && row == E_AMPM.row) {
-                        if (!look.amPm) c = GRID_EN_LAST_PLAIN[col];
-                        else if (afternoon && col == E_AMPM.col) c = 'P';
-                    }
                     const bool umlaut = c == 'u' || c == 'o';
                     if (umlaut) c = (char)toupper(c);
                     const char text[2] = { c, 0 };
@@ -322,7 +305,6 @@
             }
 
             const uint16_t on = setPixelBrightness(rgbTo565(look.color));
-            afternoon = timeKnown && hour >= 12;
 
             drawBackground(s, mask);
             drawLetters(s, mask, true, on);
@@ -440,7 +422,7 @@
         char colours[40];
         snprintf(colours, sizeof(colours), "&wordColor=%06lX&wordBg=%06lX", (unsigned long)w.color, (unsigned long)w.bg);
         return "wordClock=true&wordStyle=" + String(w.style) + "&wordFont=" + String(w.font) +
-               colours + "&wordImage=" + (w.useImage ? "true" : "false") + "&wordAmPm=" + (w.amPm ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
+               colours + "&wordImage=" + (w.useImage ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
     }
 
     String wordClockPresetParams() {
@@ -448,7 +430,7 @@
     }
 
     String wordClockStarterParams() {
-        return presetParams({ 0, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, false, false });
+        return presetParams({ 0, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, false });
     }
 
     bool wordClockQueryIsWord(const String& query) {
@@ -460,7 +442,7 @@
         if (!wordClockEnabled) return false;
         const WordLook a = lookFromQuery(query), b = currentLook();
         return a.style == b.style && a.font == b.font && a.dim == b.dim && a.fade == b.fade &&
-               a.color == b.color && a.bg == b.bg && a.useImage == b.useImage && a.amPm == b.amPm;
+               a.color == b.color && a.bg == b.bg && a.useImage == b.useImage;
     }
 
     bool wordClockThumb(const String& query, int size, uint16_t* dest) {
@@ -506,7 +488,6 @@
         wordClockColor = preferences.getUInt(PK_WORD_COLOR, WORD_COLOR_DEFAULT) & 0xFFFFFF;
         wordClockBg = preferences.getUInt(PK_WORD_BG, 0) & 0xFFFFFF;
         wordClockUseImage = preferences.getBool(PK_WORD_IMAGE, false);
-        wordClockAmPm = preferences.getBool(PK_WORD_AMPM, false);
     }
 
     void saveWordClockSettings() {
@@ -526,7 +507,6 @@
         preferences.putUInt(PK_WORD_COLOR, wordClockColor);
         preferences.putUInt(PK_WORD_BG, wordClockBg);
         preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
-        preferences.putBool(PK_WORD_AMPM, wordClockAmPm);
 
         if (wordClockEnabled) {
             flipClockOff(); // nur eine Anzeigeart / only one display mode
