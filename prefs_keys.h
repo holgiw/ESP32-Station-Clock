@@ -49,6 +49,7 @@
 
     constexpr const char* PK_WORD_CLOCK        = "wordClock";
     constexpr const char* PK_WORD_STYLE        = "wordStyle";
+    constexpr const char* PK_WORD_SECONDS      = "wordSeconds"; // Sekundenbalken am Rand / seconds bar along the edge
     constexpr const char* PK_WORD_EXACT        = "wordExact"; // exakte Uhrzeit mit wechselnden Buchstaben / exact time with changing letters
     constexpr const char* PK_WORD_COLOR        = "wordColor";
     constexpr const char* PK_WORD_BG           = "wordBg";

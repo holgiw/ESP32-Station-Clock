@@ -24,6 +24,7 @@
     extern uint16_t wordClockFade;  // Ueberblendung beim Wechsel in ms, 0 = aus / cross-fade on a change in ms, 0 = off
     extern uint32_t wordClockColor; // Farbe der leuchtenden Buchstaben, 0xRRGGBB / colour of the lit letters, 0xRRGGBB
     extern uint32_t wordClockBg;    // Hintergrundfarbe, 0xRRGGBB / background colour, 0xRRGGBB
+    extern bool wordClockSeconds;   // Sekundenbalken von links unten einmal um den Rand / seconds bar from the bottom left once around the edge
     extern bool wordClockExact;     // true = Uhrzeit auf die Minute genau, Buchstaben wechseln / true = time to the minute, letters change
     extern bool wordClockUseImage;  // Bild statt Hintergrundfarbe / picture instead of the background colour
 

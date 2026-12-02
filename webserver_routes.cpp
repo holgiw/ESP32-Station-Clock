@@ -2070,7 +2070,7 @@
    
 #if BOARD_WAVESHARE_S3_LCD4
         if (modeHasArg("wordClock") || modeHasArg("wordStyle") || modeHasArg("wordColor") || modeHasArg("wordBg") || modeHasArg("wordImage") ||
-            modeHasArg("wordDim") || modeHasArg("wordFont") || modeHasArg("wordFade") || modeHasArg("wordExact")) {
+            modeHasArg("wordDim") || modeHasArg("wordFont") || modeHasArg("wordFade") || modeHasArg("wordExact") || modeHasArg("wordSeconds")) {
             auto on = [](const String& v) { return v == "1" || v.equalsIgnoreCase("true"); };
             if (modeHasArg("wordClock")) wordClockEnabled = on(modeArg("wordClock"));
             if (modeHasArg("wordStyle")) wordClockStyle = modeArg("wordStyle").toInt() == 1 ? 1 : 0;
@@ -2078,6 +2078,7 @@
             if (modeHasArg("wordBg")) wordClockBg = strtoul(modeArg("wordBg").c_str(), NULL, 16) & 0xFFFFFF;
             if (modeHasArg("wordImage")) wordClockUseImage = on(modeArg("wordImage"));
             if (modeHasArg("wordExact")) wordClockExact = on(modeArg("wordExact"));
+            if (modeHasArg("wordSeconds")) wordClockSeconds = on(modeArg("wordSeconds"));
             if (modeHasArg("wordDim")) wordClockDim = (uint8_t)constrain(modeArg("wordDim").toInt(), 0L, (long)WORD_DIM_MAX);
             if (modeHasArg("wordFont")) wordClockFont = (uint8_t)constrain(modeArg("wordFont").toInt(), 0L, (long)WORD_FONT_COUNT - 1);
             if (modeHasArg("wordFade")) wordClockFade = (uint16_t)constrain(modeArg("wordFade").toInt(), 0L, (long)WORD_FADE_MAX);
@@ -2599,6 +2600,7 @@
         if (wordClockEnabled) {
             if (currentLanguage == "de") chunk += "<li><b>wordStyle</b>: " + String(wordClockStyle == 0 ? "Viertel nach / Viertel vor" : "Viertel / Dreiviertel") + "</li>";
             chunk += "<li><b>wordExact</b>: " + String(wordClockExact ? "true" : "false") + "</li>";
+            chunk += "<li><b>wordSeconds</b>: " + String(wordClockSeconds ? "true" : "false") + "</li>";
             chunk += "<li><b>wordFont</b>: " + String(wordClockFontName(wordClockFont)) + "</li>";
             chunk += "<li><b>wordColor</b>: " + rgb(wordClockColor) + "</li>";
             chunk += "<li><b>wordBackground</b>: " + (wordClockUseImage && LittleFS.exists(WORD_BG_PATH) ? String(WORD_BG_PATH) : rgb(wordClockBg)) + "</li>";
@@ -3698,6 +3700,7 @@
             wordClockBg = color("wordBg", wordClockBg);
             wordClockUseImage = webserver.hasArg("wordImage");
             if (webserver.hasArg("wordExact")) wordClockExact = webserver.arg("wordExact").toInt() == 1;
+            wordClockSeconds = webserver.hasArg("wordSeconds");
             saveWordClockSettings();
             redirectTo("/?tab=wortuhr&msg=Settings%20saved");
             });
@@ -6615,6 +6618,7 @@
                     chunk += String("<option value='1'") + (wordClockStyle == 1 ? " selected" : "") + ">Viertel / Dreiviertel</option>";
                     chunk += "</select></div>";
                 }
+                chunk += checkboxRow("wordSeconds", wordClockSeconds, translate("Seconds bar"), translate("A bar runs once around the edge in a minute, clockwise, starting at the top centre on the full minute"));
                 chunk += "<div>" + translate("Font") + " " + infoTip(translate("Font of the letters"));
                 chunk += "<br><select name='wordFont'>";
                 for (uint8_t n = 0; n < WORD_FONT_COUNT; n++) {

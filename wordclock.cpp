@@ -11,6 +11,7 @@
     uint32_t wordClockBg = 0;
     bool wordClockUseImage = false;
     bool wordClockExact = false;
+    bool wordClockSeconds = true;
 
     namespace {
 
@@ -218,10 +219,14 @@
 
         // kind: 0 = fliesst in der Zeile, 1 = neue Zeile, ganz links (Stunde, Minute, Anfang eines zusammengesetzten Wortes),
         // 2 = neue Zeile, rechtsbuendig (Rest eines zusammengesetzten Wortes, UHR),
-        // 3 = ganz rechts in der Zeile des Wortes davor (UND), passt es dort nicht, in der naechsten Zeile
+        // 3 = ganz rechts in der Zeile des Wortes davor (UND), passt es dort nicht, in der naechsten Zeile,
+        // 4 = eigener Block, rechtsbuendig, mit freier Zeile davor (ZWANZIG, DREISSIG ...: bei der naechsten Minute kommt
+        // EIN und UND darueber, das Wort bleibt stehen)
         // kind: 0 = flows along the row, 1 = new row, far left (hour, minute, start of a compound word),
         // 2 = new row, right-aligned (rest of a compound word, UHR),
-        // 3 = far right in the row of the word before (UND), in the next row if it does not fit there
+        // 3 = far right in the row of the word before (UND), in the next row if it does not fit there,
+        // 4 = block of its own, right-aligned, with a free row before it (ZWANZIG, DREISSIG ...: the next minute
+        // adds EIN and UND above, the word stays)
 
         struct Piece { const char* text; uint8_t kind; };
 
@@ -245,7 +250,7 @@
                     out[count++] = { "UND", 3 };
                     out[count++] = { DE_TENS[n / 10 - 2], 2 };
                 }
-                else out[count++] = { DE_TENS[n / 10 - 2], 1 };
+                else out[count++] = { DE_TENS[n / 10 - 2], 4 }; // gleich rechtsbuendig, so bleibt es bei der naechsten Minute stehen / right-aligned at once, so it stays in the next minute
             }
             else if (n < 10) out[count++] = { EN_UNIT[n], 1 };
             else if (n < 20) out[count++] = { EN_TEEN[n - 10], 1 };
@@ -282,8 +287,8 @@
             for (int i = from; i < to; i++) {
                 const int len = (int)strlen(piece[i].text);
                 const int kind = piece[i].kind;
-                const bool right = kind == 2 || kind == 3;
-                int col = col0;
+                const bool right = kind >= 2;
+                int col = kind == 4 ? COLS - len : col0;
                 if (i > from) {
                     const bool fits = kind == 3 ? used < COLS - len : (kind == 0 && used + 1 + len <= COLS);
                     if (closed || !fits) {
@@ -300,7 +305,7 @@
             return line + 1;
         }
 
-        struct ExactOption { int8_t row; uint8_t col0, size; int32_t score; };
+        struct ExactOption { int8_t row; uint8_t col0, size, changed; int32_t score; };
         constexpr int MAX_OPTIONS = 48;
 
         // Die Woerter der Uhrzeit; split: 13 bis 19 (deutsch) als zwei getrennte Woerter, z. B. DREI und ZEHN
@@ -348,13 +353,19 @@
         // letters of the fixed grid as possible are overwritten (words already there light up in place); with the same
         // number as evenly spread over the height as possible.
         // Result: score (thousands = changed letters), NO_SCORE if it does not fit; with apply the words are written in.
+        //
+        // Mit previous (Bild der Minute davor) zaehlt auch, wie viele Felder gegenueber diesem Bild zusaetzlich wechseln
+        // bzw. wegfallen, damit unveraenderte Woerter von Minute zu Minute an ihrem Platz bleiben. changedOut: Zahl der
+        // gegenueber dem festen Raster geaenderten Buchstaben.
+        // With previous (picture of the minute before) the cells that additionally change against that picture count too,
+        // so unchanged words stay in place from minute to minute. changedOut: number of letters changed against the grid.
 
-        int32_t solveExact(const Piece* piece, int count, bool apply, uint16_t (&mask)[ROWS]) {
+        int32_t solveExact(const Piece* piece, int count, bool apply, uint16_t (&mask)[ROWS], const char (*previous)[COLS + 1], int* changedOut) {
             const char* const* grid = german() ? GRID_DE : GRID_EN;
             const int lastRow = german() ? ROWS - 1 : ROWS - 2; // englisch: letzte Zeile fuer AM/PM / English: last row for AM/PM
             int starts[MAX_PIECES + 1], blocks = 0;
             for (int i = 0; i < count; i++) {
-                if (i == 0 || piece[i].kind == 1) starts[blocks++] = i;
+                if (i == 0 || piece[i].kind == 1 || piece[i].kind == 4) starts[blocks++] = i;
             }
             starts[blocks] = count;
 
@@ -368,19 +379,33 @@
                 optionCount[b] = 0;
                 const int from = starts[b], to = starts[b + 1];
                 const int firstLen = (int)strlen(piece[from].text);
+
+                // Letzter Block mit Zehnerwort (ZWANZIG, DREISSIG ...): ganz unten rechts. Darueber bleibt der meiste Platz,
+                // und mehr Woerter des festen Rasters (ACHT, DREI, SECHS ...) koennen an ihrem Platz leuchten.
+                // Last block with a tens word (ZWANZIG, DREISSIG ...): at the very bottom right. That leaves the most room
+                // above, and more words of the fixed grid (ACHT, DREI, SECHS ...) can light up in place.
+
+                bool bottom = false;
+                for (int i = from; i < to && b == blocks - 1; i++) bottom = bottom || piece[i].kind == 3 || piece[i].kind == 4;
                 for (int row = 0; row <= lastRow; row++) {
                     for (int col0 = 0; col0 + firstLen <= COLS; col0++) {
+                        if (piece[from].kind == 4 && col0 > 0) continue; // Lage steht fest / position is fixed
                         if (col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
                         const int size = layoutBlock(piece, from, to, col0, lineOf, colOf);
                         if (row + size - 1 > lastRow || optionCount[b] >= MAX_OPTIONS) continue;
-                        int changed = 0;
+                        if (bottom && row + size - 1 != lastRow) continue; // ZWANZIG usw. ganz unten / ZWANZIG etc. at the very bottom
+                        int changed = 0, moved = 0;
                         for (int i = from; i < to; i++) {
                             for (int k = 0; piece[i].text[k]; k++) {
-                                if (exactRows[row + lineOf[i]][colOf[i] + k] != piece[i].text[k]) changed++;
+                                const int r = row + lineOf[i], c = colOf[i] + k;
+                                if (exactRows[r][c] != piece[i].text[k]) changed++;
+                                if (previous) {
+                                    moved += (previous[r][c] != piece[i].text[k]) - (previous[r][c] != exactRows[r][c]);
+                                }
                             }
                         }
                         const int ideal = blocks == 1 ? 0 : b * (lastRow - (size - 1)) / (blocks - 1);
-                        option[b][optionCount[b]++] = { (int8_t)row, (uint8_t)col0, (uint8_t)size, (int32_t)(changed * 1000 + (row - ideal) * (row - ideal)) };
+                        option[b][optionCount[b]++] = { (int8_t)row, (uint8_t)col0, (uint8_t)size, (uint8_t)changed, (int32_t)(changed * 3000 + moved * 300 + (row - ideal) * (row - ideal)) };
                     }
                 }
             }
@@ -392,7 +417,8 @@
                     best[b][k] = b == 0 ? option[b][k].score : NO_SCORE;
                     before[b][k] = -1;
                     for (int q = 0; b > 0 && q < optionCount[b - 1]; q++) {
-                        if (best[b - 1][q] == NO_SCORE || option[b - 1][q].row + option[b - 1][q].size > option[b][k].row) continue;
+                        const int gap = piece[starts[b]].kind == 4 ? 1 : 0; // eine freie Zeile davor / one free row before
+                        if (best[b - 1][q] == NO_SCORE || option[b - 1][q].row + option[b - 1][q].size + gap > option[b][k].row) continue;
                         if (best[b - 1][q] + option[b][k].score < best[b][k]) {
                             best[b][k] = best[b - 1][q] + option[b][k].score;
                             before[b][k] = (int8_t)q;
@@ -406,21 +432,41 @@
             }
             if (pick < 0) return NO_SCORE;
             const int32_t score = best[blocks - 1][pick];
-            for (int b = blocks - 1; apply && b >= 0 && pick >= 0; b--) {
+            int total = 0;
+            for (int b = blocks - 1; b >= 0 && pick >= 0; b--) {
                 const ExactOption& o = option[b][pick];
-                layoutBlock(piece, starts[b], starts[b + 1], o.col0, lineOf, colOf);
-                for (int i = starts[b]; i < starts[b + 1]; i++) {
-                    const int row = o.row + lineOf[i], len = (int)strlen(piece[i].text);
-                    for (int k = 0; k < len; k++) exactRows[row][colOf[i] + k] = piece[i].text[k];
-                    for (int k = 0; k < len; k++) mask[row] |= (uint16_t)(1u << (colOf[i] + k));
+                total += o.changed;
+                if (apply) {
+                    layoutBlock(piece, starts[b], starts[b + 1], o.col0, lineOf, colOf);
+                    for (int i = starts[b]; i < starts[b + 1]; i++) {
+                        const int row = o.row + lineOf[i], len = (int)strlen(piece[i].text);
+                        for (int k = 0; k < len; k++) exactRows[row][colOf[i] + k] = piece[i].text[k];
+                        for (int k = 0; k < len; k++) mask[row] |= (uint16_t)(1u << (colOf[i] + k));
+                    }
                 }
                 pick = before[b][pick];
             }
+            if (changedOut) *changedOut = total;
             return score;
         }
 
+        // Bild der Minute davor und das aktuelle Bild; Vorschaubilder (historyOn = false) aendern das nicht
+        // Picture of the minute before and the current picture; preview pictures (historyOn = false) do not change them
+
+        char historyBefore[ROWS][COLS + 1], historyNow[ROWS][COLS + 1];
+        int historyKey = -1;
+        bool historyBeforeValid = false, historyOn = true;
+
         void buildExact(uint16_t (&mask)[ROWS], int hour, int minute) {
             fillExact();
+            if (historyOn && historyKey != hour * 60 + minute) {
+                if (historyKey >= 0) {
+                    memcpy(historyBefore, historyNow, sizeof(historyBefore));
+                    historyBeforeValid = true;
+                }
+                historyKey = hour * 60 + minute;
+            }
+            const char (*previous)[COLS + 1] = historyOn && historyBeforeValid ? historyBefore : nullptr;
 
             // Zwei getrennte Woerter (z. B. DREI und ZEHN) nur, wenn dadurch weniger Buchstaben geaendert werden
             // Two separate words (e.g. DREI and ZEHN) only if that changes fewer letters
@@ -428,18 +474,21 @@
             Piece piece[MAX_PIECES];
             bool bestHour = false, bestMinute = false;
             int32_t bestScore = NO_SCORE;
+            int bestChanged = 0;
             for (int variant = 0; variant < 4; variant++) {
                 const bool splitHour = variant & 1, splitMinute = variant & 2;
                 if ((splitHour && !canSplit(german() ? hour % 24 : 0)) || (splitMinute && !canSplit(minute))) continue;
                 const int count = buildPieces(piece, hour, minute, splitHour, splitMinute);
-                const int32_t score = solveExact(piece, count, false, mask);
-                if (score != NO_SCORE && (bestScore == NO_SCORE || score / 1000 < bestScore / 1000)) {
+                int changed = 0;
+                const int32_t score = solveExact(piece, count, false, mask, previous, &changed);
+                if (score != NO_SCORE && (bestScore == NO_SCORE || changed < bestChanged || (changed == bestChanged && score < bestScore))) {
                     bestScore = score;
+                    bestChanged = changed;
                     bestHour = splitHour;
                     bestMinute = splitMinute;
                 }
             }
-            solveExact(piece, buildPieces(piece, hour, minute, bestHour, bestMinute), true, mask);
+            solveExact(piece, buildPieces(piece, hour, minute, bestHour, bestMinute), true, mask, previous, nullptr);
 
             // Englisch: AM bzw. PM ganz rechts unten, davor bleibt ein Feld mit dem Buchstaben des Rasters
             // English: AM or PM at the bottom right, one cell with the grid letter stays before it
@@ -448,6 +497,9 @@
                 exactRows[ROWS - 1][COLS - 2] = hour < 12 ? 'A' : 'P';
                 exactRows[ROWS - 1][COLS - 1] = 'M';
                 mask[ROWS - 1] |= (uint16_t)(3u << (COLS - 2));
+            }
+            if (historyOn) {
+                memcpy(historyNow, exactRows, sizeof(historyNow));
             }
         }
 
@@ -656,6 +708,63 @@
             }
             return true;
         }
+
+        // Sekundenbalken: liegt nur auf dem Display, nicht im Bildspeicher (Ueberblendung und Vorschau bleiben unberuehrt).
+        // Ab oben Mitte zur vollen Minute im Uhrzeigersinn einmal aussen herum, je Sekunde ein Sechzigstel.
+        // Seconds bar: lives on the display only, not in the frame buffer (cross-fade and preview stay untouched).
+        // From the top centre at the full minute, clockwise once around the edge, one sixtieth per second.
+
+        constexpr int BAR_WIDTH = 4, BAR_PATH = 4 * SIZE;
+        int barLength = 0; // schon gezeichnete Laenge des Pfades / length of the path already drawn
+
+        // Bildspeicher an den vier Randstreifen wieder aufs Display (loescht den Balken)
+        // Frame buffer back onto the display along the four edge strips (removes the bar)
+
+        void clearBar(uint8_t displayNum) {
+            if (barLength <= 0) return;
+            int ox, oy;
+            clockOrigin(displayNum, ox, oy);
+            pushBackgroundRect(0, 0, BAR_WIDTH, SIZE, ox, oy);
+            pushBackgroundRect(SIZE - BAR_WIDTH, 0, BAR_WIDTH, SIZE, ox, oy);
+            pushBackgroundRect(BAR_WIDTH, 0, SIZE - 2 * BAR_WIDTH, BAR_WIDTH, ox, oy);
+            pushBackgroundRect(BAR_WIDTH, SIZE - BAR_WIDTH, SIZE - 2 * BAR_WIDTH, BAR_WIDTH, ox, oy);
+            barLength = 0;
+        }
+
+        // Zeichnet den Pfad von barLength bis zur Laenge der aktuellen Sekunde
+        // Draws the path from barLength up to the length of the current second
+
+        void drawBar(uint8_t displayNum) {
+            // Fortschritt in Millisekunden der laufenden Minute, so wandert der Balken gleichmaessig
+            // Progress in milliseconds of the running minute, so the bar moves evenly
+            struct timeval now;
+            gettimeofday(&now, nullptr);
+            const uint32_t msOfMinute = (uint32_t)(now.tv_sec % 60) * 1000u + (uint32_t)(now.tv_usec / 1000);
+            const int target = (int)((uint64_t)msOfMinute * BAR_PATH / 60000u);
+            if (target < barLength) clearBar(displayNum);
+            if (target == barLength) return;
+            int ox, oy;
+            clockOrigin(displayNum, ox, oy);
+            const uint16_t colour = setPixelBrightness(rgbTo565(wordClockColor));
+            tft.startWrite();
+            for (int from = barLength; from < target;) {
+                // Abschnitte ab oben Mitte im Uhrzeigersinn: 0 oben rechts (halb), 1 rechts, 2 unten, 3 links, 4 oben links (halb)
+                // Sections from the top centre clockwise: 0 top right (half), 1 right, 2 bottom, 3 left, 4 top left (half)
+                static const int START[6] = { 0, SIZE / 2, SIZE / 2 + SIZE, SIZE / 2 + 2 * SIZE, SIZE / 2 + 3 * SIZE, 4 * SIZE };
+                int side = 0;
+                while (from >= START[side + 1]) side++;
+                const int to = min(target, START[side + 1]);
+                const int a = from - START[side], b = to - START[side]; // Strecke im Abschnitt / stretch in the section
+                if (side == 0) tft.fillRect(ox + SIZE / 2 + a, oy, b - a, BAR_WIDTH, colour);
+                else if (side == 1) tft.fillRect(ox + SIZE - BAR_WIDTH, oy + a, BAR_WIDTH, b - a, colour);
+                else if (side == 2) tft.fillRect(ox + SIZE - b, oy + SIZE - BAR_WIDTH, b - a, BAR_WIDTH, colour);
+                else if (side == 3) tft.fillRect(ox, oy + SIZE - b, BAR_WIDTH, b - a, colour);
+                else tft.fillRect(ox + a, oy, b - a, BAR_WIDTH, colour);
+                from = to;
+            }
+            tft.endWrite();
+            barLength = target;
+        }
     }
 
     const uint16_t* wordClockPicture() {
@@ -698,7 +807,9 @@
         LGFX_Sprite full;
         if (size <= 0 || !dest || !createSprite16(full, SIZE, SIZE)) return false;
         look = lookFromQuery(query);
+        historyOn = false;
         drawPicture(full, 10, 10, true);
+        historyOn = true;
         look = currentLook();
 
         // Verkleinern mit 3 x 3 Stichproben je Feld; das Sprite speichert die Bytes vertauscht
@@ -738,6 +849,7 @@
         wordClockBg = preferences.getUInt(PK_WORD_BG, 0) & 0xFFFFFF;
         wordClockUseImage = preferences.getBool(PK_WORD_IMAGE, false);
         wordClockExact = preferences.getBool(PK_WORD_EXACT, false);
+        wordClockSeconds = preferences.getBool(PK_WORD_SECONDS, true);
     }
 
     void saveWordClockSettings() {
@@ -758,6 +870,7 @@
         preferences.putUInt(PK_WORD_BG, wordClockBg);
         preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
         preferences.putBool(PK_WORD_EXACT, wordClockExact);
+        preferences.putBool(PK_WORD_SECONDS, wordClockSeconds);
 
         if (wordClockEnabled) {
             flipClockOff(); // nur eine Anzeigeart / only one display mode
@@ -798,7 +911,12 @@
         key |= (uint64_t)(useBacklight ? 0 : (currentBrightness & 0xFF)) << (TIME_BITS + 4);
 
         const bool dirty = forceRender || clockFrameDirty[i];
-        if (!dirty && key == lastKey) return fading && fadeStep(displayNum);
+        if (!dirty && key == lastKey) {
+            const bool stepped = fading && fadeStep(displayNum);
+            if (!fading && !noTimeYet && wordClockSeconds) drawBar(displayNum);
+            else if (!wordClockSeconds) clearBar(displayNum);
+            return stepped;
+        }
 
         const bool onlyTime = !dirty && (key >> TIME_BITS) == (lastKey >> TIME_BITS);
         const uint32_t startMicros = micros();
@@ -843,12 +961,14 @@
             fading = true;
             fadeStartMs = millis();
             fadeLastMs = 0;
+            clearBar(displayNum); // neue Minute: Balken beginnt von vorn / new minute: the bar starts again
             return fadeStep(displayNum);
         }
 
         int ox, oy;
         clockOrigin(displayNum, ox, oy);
         backgroundSprite.pushSprite(ox, oy);
+        barLength = 0; // das ganze Bild ueberdeckt den Balken / the whole picture covers the bar
         if (buffers) {
             memcpy(fadeFrom, shown, PIXELS * sizeof(uint16_t));
             fromValid = true;
