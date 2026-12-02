@@ -221,12 +221,14 @@
         // 2 = neue Zeile, rechtsbuendig (Rest eines zusammengesetzten Wortes, UHR),
         // 3 = ganz rechts in der Zeile des Wortes davor (UND), passt es dort nicht, in der naechsten Zeile,
         // 4 = eigener Block, rechtsbuendig, mit freier Zeile davor (ZWANZIG, DREISSIG ...: bei der naechsten Minute kommt
-        // EIN und UND darueber, das Wort bleibt stehen)
+        // EIN und UND darueber, das Wort bleibt stehen),
+        // 5 = Zehnerwort einer zusammengesetzten Zahl: eigener Block, rechtsbuendig, ganz unten, leere Zeilen davor erlaubt
         // kind: 0 = flows along the row, 1 = new row, far left (hour, minute, start of a compound word),
         // 2 = new row, right-aligned (rest of a compound word, UHR),
         // 3 = far right in the row of the word before (UND), in the next row if it does not fit there,
         // 4 = block of its own, right-aligned, with a free row before it (ZWANZIG, DREISSIG ...: the next minute
-        // adds EIN and UND above, the word stays)
+        // adds EIN and UND above, the word stays),
+        // 5 = tens word of a compound number: block of its own, right-aligned, at the very bottom, empty rows before it allowed
 
         struct Piece { const char* text; uint8_t kind; };
 
@@ -248,7 +250,7 @@
                 else if (n % 10) {
                     out[count++] = { DE_ONES[n % 10], 1 };
                     out[count++] = { "UND", 3 };
-                    out[count++] = { DE_TENS[n / 10 - 2], 2 };
+                    out[count++] = { DE_TENS[n / 10 - 2], 5 }; // eigener Block, rechtsbuendig, Luecke erlaubt / block of its own, right-aligned, gap allowed
                 }
                 else out[count++] = { DE_TENS[n / 10 - 2], 4 }; // gleich rechtsbuendig, so bleibt es bei der naechsten Minute stehen / right-aligned at once, so it stays in the next minute
             }
@@ -287,8 +289,8 @@
             for (int i = from; i < to; i++) {
                 const int len = (int)strlen(piece[i].text);
                 const int kind = piece[i].kind;
-                const bool right = kind >= 2;
-                int col = kind == 4 ? COLS - len : col0;
+                const bool right = kind >= 2; // (4 und 5 stehen allein in ihrem Block / 4 and 5 stand alone at the start of their block)
+                int col = kind >= 4 ? COLS - len : col0;
                 if (i > from) {
                     const bool fits = kind == 3 ? used < COLS - len : (kind == 0 && used + 1 + len <= COLS);
                     if (closed || !fits) {
@@ -365,7 +367,7 @@
             const int lastRow = german() ? ROWS - 1 : ROWS - 2; // englisch: letzte Zeile fuer AM/PM / English: last row for AM/PM
             int starts[MAX_PIECES + 1], blocks = 0;
             for (int i = 0; i < count; i++) {
-                if (i == 0 || piece[i].kind == 1 || piece[i].kind == 4) starts[blocks++] = i;
+                if (i == 0 || piece[i].kind == 1 || piece[i].kind >= 4) starts[blocks++] = i;
             }
             starts[blocks] = count;
 
@@ -386,10 +388,10 @@
                 // above, and more words of the fixed grid (ACHT, DREI, SECHS ...) can light up in place.
 
                 bool bottom = false;
-                for (int i = from; i < to && b == blocks - 1; i++) bottom = bottom || piece[i].kind == 3 || piece[i].kind == 4;
+                for (int i = from; i < to && b == blocks - 1; i++) bottom = bottom || piece[i].kind >= 4;
                 for (int row = 0; row <= lastRow; row++) {
                     for (int col0 = 0; col0 + firstLen <= COLS; col0++) {
-                        if (piece[from].kind == 4 && col0 > 0) continue; // Lage steht fest / position is fixed
+                        if (piece[from].kind >= 4 && col0 > 0) continue; // Lage steht fest / position is fixed
                         if (col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
                         const int size = layoutBlock(piece, from, to, col0, lineOf, colOf);
                         if (row + size - 1 > lastRow || optionCount[b] >= MAX_OPTIONS) continue;
