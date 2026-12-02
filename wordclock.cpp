@@ -303,30 +303,53 @@
         struct ExactOption { int8_t row; uint8_t col0, size; int32_t score; };
         constexpr int MAX_OPTIONS = 48;
 
-        void buildExact(uint16_t (&mask)[ROWS], int hour, int minute) {
-            Piece piece[MAX_PIECES];
+        // Die Woerter der Uhrzeit; split: 13 bis 19 (deutsch) als zwei getrennte Woerter, z. B. DREI und ZEHN
+        // The words of the time; split: 13 to 19 (German) as two separate words, e.g. DREI and ZEHN
+
+        const char* const DE_SPLIT[7] = { "DREI", "VIER", "FuNF", "SECH", "SIEB", "ACHT", "NEUN" };
+
+        bool canSplit(int n) {
+            return german() && n >= 13 && n <= 19;
+        }
+
+        int buildPieces(Piece* piece, int hour, int minute, bool splitHour, bool splitMinute) {
             int count = 0;
             piece[count++] = { german() ? "ES" : "IT", 0 };
             piece[count++] = { german() ? "IST" : "IS", 0 };
-            count = addNumber(piece, german() ? hour % 24 : (hour % 12 == 0 ? 12 : hour % 12), count, true); // englisch: 12 Stunden / English: 12 hours
+            const int h = german() ? hour % 24 : (hour % 12 == 0 ? 12 : hour % 12); // englisch: 12 Stunden / English: 12 hours
+            if (splitHour && canSplit(h)) {
+                piece[count++] = { DE_SPLIT[h - 13], 1 };
+                piece[count++] = { "ZEHN", 1 };
+            }
+            else count = addNumber(piece, h, count, true);
             if (german()) {
                 piece[count++] = { "UHR", 2 };
-                if (minute > 0) count = addNumber(piece, minute, count, false);
+                if (splitMinute && canSplit(minute)) {
+                    piece[count++] = { DE_SPLIT[minute - 13], 1 };
+                    piece[count++] = { "ZEHN", 1 };
+                }
+                else if (minute > 0) count = addNumber(piece, minute, count, false);
             }
             else if (minute == 0) piece[count++] = { "OCLOCK", 2 };
             else {
                 if (minute < 10) piece[count++] = { "OH", 1 };
                 count = addNumber(piece, minute, count, false);
             }
+            return count;
+        }
 
-            // Bloecke: Stunde mit UHR, Minute usw.; jeder Block steht in aufeinanderfolgenden Zeilen. Gewaehlt werden Zeile und
-            // Spalte so, dass moeglichst wenige Buchstaben des festen Rasters ueberschrieben werden (Woerter, die dort schon
-            // stehen, leuchten an ihrem Platz); bei gleicher Zahl moeglichst gleichmaessig ueber die Hoehe verteilt.
-            // Blocks: hour with UHR, minute etc.; each block takes consecutive rows. Row and column are chosen so that as few
-            // letters of the fixed grid as possible are overwritten (words already there light up in place); with the same
-            // number as evenly spread over the height as possible.
+        constexpr int32_t NO_SCORE = 0x3FFFFFFF;
 
-            fillExact();
+        // Bloecke: Stunde mit UHR, Minute usw.; jeder Block steht in aufeinanderfolgenden Zeilen. Gewaehlt werden Zeile und
+        // Spalte so, dass moeglichst wenige Buchstaben des festen Rasters ueberschrieben werden (Woerter, die dort schon
+        // stehen, leuchten an ihrem Platz); bei gleicher Zahl moeglichst gleichmaessig ueber die Hoehe verteilt.
+        // Ergebnis: Punktzahl (Tausender = geaenderte Buchstaben), NO_SCORE wenn es nicht passt; mit apply werden die Woerter eingetragen.
+        // Blocks: hour with UHR, minute etc.; each block takes consecutive rows. Row and column are chosen so that as few
+        // letters of the fixed grid as possible are overwritten (words already there light up in place); with the same
+        // number as evenly spread over the height as possible.
+        // Result: score (thousands = changed letters), NO_SCORE if it does not fit; with apply the words are written in.
+
+        int32_t solveExact(const Piece* piece, int count, bool apply, uint16_t (&mask)[ROWS]) {
             const char* const* grid = german() ? GRID_DE : GRID_EN;
             const int lastRow = german() ? ROWS - 1 : ROWS - 2; // englisch: letzte Zeile fuer AM/PM / English: last row for AM/PM
             int starts[MAX_PIECES + 1], blocks = 0;
@@ -364,13 +387,12 @@
 
             // Beste Reihenfolge ohne Ueberlappung (Zeilen aufsteigend) / best order without overlap (rows ascending)
 
-            constexpr int32_t NONE = 0x3FFFFFFF;
             for (int b = 0; b < blocks; b++) {
                 for (int k = 0; k < optionCount[b]; k++) {
-                    best[b][k] = b == 0 ? option[b][k].score : NONE;
+                    best[b][k] = b == 0 ? option[b][k].score : NO_SCORE;
                     before[b][k] = -1;
                     for (int q = 0; b > 0 && q < optionCount[b - 1]; q++) {
-                        if (best[b - 1][q] == NONE || option[b - 1][q].row + option[b - 1][q].size > option[b][k].row) continue;
+                        if (best[b - 1][q] == NO_SCORE || option[b - 1][q].row + option[b - 1][q].size > option[b][k].row) continue;
                         if (best[b - 1][q] + option[b][k].score < best[b][k]) {
                             best[b][k] = best[b - 1][q] + option[b][k].score;
                             before[b][k] = (int8_t)q;
@@ -380,9 +402,11 @@
             }
             int pick = -1;
             for (int k = 0; k < optionCount[blocks - 1]; k++) {
-                if (best[blocks - 1][k] != NONE && (pick < 0 || best[blocks - 1][k] < best[blocks - 1][pick])) pick = k;
+                if (best[blocks - 1][k] != NO_SCORE && (pick < 0 || best[blocks - 1][k] < best[blocks - 1][pick])) pick = k;
             }
-            for (int b = blocks - 1; b >= 0 && pick >= 0; b--) {
+            if (pick < 0) return NO_SCORE;
+            const int32_t score = best[blocks - 1][pick];
+            for (int b = blocks - 1; apply && b >= 0 && pick >= 0; b--) {
                 const ExactOption& o = option[b][pick];
                 layoutBlock(piece, starts[b], starts[b + 1], o.col0, lineOf, colOf);
                 for (int i = starts[b]; i < starts[b + 1]; i++) {
@@ -392,6 +416,30 @@
                 }
                 pick = before[b][pick];
             }
+            return score;
+        }
+
+        void buildExact(uint16_t (&mask)[ROWS], int hour, int minute) {
+            fillExact();
+
+            // Zwei getrennte Woerter (z. B. DREI und ZEHN) nur, wenn dadurch weniger Buchstaben geaendert werden
+            // Two separate words (e.g. DREI and ZEHN) only if that changes fewer letters
+
+            Piece piece[MAX_PIECES];
+            bool bestHour = false, bestMinute = false;
+            int32_t bestScore = NO_SCORE;
+            for (int variant = 0; variant < 4; variant++) {
+                const bool splitHour = variant & 1, splitMinute = variant & 2;
+                if ((splitHour && !canSplit(german() ? hour % 24 : 0)) || (splitMinute && !canSplit(minute))) continue;
+                const int count = buildPieces(piece, hour, minute, splitHour, splitMinute);
+                const int32_t score = solveExact(piece, count, false, mask);
+                if (score != NO_SCORE && (bestScore == NO_SCORE || score / 1000 < bestScore / 1000)) {
+                    bestScore = score;
+                    bestHour = splitHour;
+                    bestMinute = splitMinute;
+                }
+            }
+            solveExact(piece, buildPieces(piece, hour, minute, bestHour, bestMinute), true, mask);
 
             // Englisch: AM bzw. PM ganz rechts unten, davor bleibt ein Feld mit dem Buchstaben des Rasters
             // English: AM or PM at the bottom right, one cell with the grid letter stays before it
