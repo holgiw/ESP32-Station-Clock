@@ -4935,25 +4935,24 @@
                 chunk += "var sl=document.getElementById('previewSizeSlider'),out=document.getElementById('previewSizeValue');";
                 chunk += "var sig='" + escapeForJsStringLiteral(previewSig, '\'') + "';";
 
-                // Sekundenbalken der Wortuhr: nur auf dem Display, nicht im Bild, deshalb zeichnet ihn der Browser nach der
+                // Sekundenpunkt der Wortuhr: nur auf dem Display, nicht im Bild, deshalb zeichnet ihn der Browser nach der
                 // Uhrzeit der Uhr (aus /api/currentTime) ueber das Bild
-                // Seconds bar of the word clock: on the display only, not in the picture, so the browser draws it over the
+                // Seconds dot of the word clock: on the display only, not in the picture, so the browser draws it over the
                 // picture by the time of the clock (from /api/currentTime)
 
-                bool barWanted = false;
-                char barColour[10] = "#FFFFFF";
+                bool dotWanted = false;
+                char dotColour[10] = "#FFFFFF";
 #if BOARD_WAVESHARE_S3_LCD4
-                barWanted = wordClockEnabled && wordClockSeconds && !flipClockEnabled && !pictureFrameActive();
-                snprintf(barColour, sizeof(barColour), "#%06lX", (unsigned long)(wordClockColor & 0xFFFFFF));
+                dotWanted = wordClockEnabled && wordClockSeconds && !flipClockEnabled && !pictureFrameActive();
+                snprintf(dotColour, sizeof(dotColour), "#%06lX", (unsigned long)(wordClockColor & 0xFFFFFF));
 #endif
-                chunk += "var barOn=" + String(barWanted ? "true" : "false") + ",barCol='" + String(barColour) + "',devMs=null,devAt=0,busy=false,shown=false;";
-                chunk += "function sync(t){devMs=t.second*1000+t.ms;devAt=performance.now();if(typeof t.wordSeconds==='boolean')barOn=t.wordSeconds;}";
-                chunk += "function bar(){if(!(barOn&&devMs!==null&&cur&&!busy)){if(shown&&cur&&!busy){ctx.drawImage(cur,0,0);shown=false;}return;}";
-                chunk += "var m=(devMs+(performance.now()-devAt))%60000,tg=Math.floor(m*4*n/60000),S=[0,n/2,n*1.5,n*2.5,n*3.5,4*n];ctx.drawImage(cur,0,0);ctx.fillStyle=barCol;";
-                chunk += "for(var f=0,s=0;f<tg;){while(f>=S[s+1])s++;var to=Math.min(tg,S[s+1]),a=f-S[s],b=to-S[s];";
-                chunk += "if(s===0)ctx.fillRect(n/2+a,0,b-a,4);else if(s===1)ctx.fillRect(n-4,a,4,b-a);else if(s===2)ctx.fillRect(n-b,n-4,b-a,4);";
-                chunk += "else if(s===3)ctx.fillRect(0,n-b,4,b-a);else ctx.fillRect(a,0,b-a,4);f=to;}shown=true;}";
-                chunk += "setInterval(bar,50);";
+                chunk += "var dotOn=" + String(dotWanted ? "true" : "false") + ",dotCol='" + String(dotColour) + "',devMs=null,devAt=0,busy=false,shown=false;";
+                chunk += "function sync(t){devMs=t.second*1000+t.ms;devAt=performance.now();if(typeof t.wordSeconds==='boolean')dotOn=t.wordSeconds;}";
+                chunk += "function mark(){if(!(dotOn&&devMs!==null))return;var m=(devMs+(performance.now()-devAt))%60000,l=6,h=n-7,d=h-l,p=Math.floor(m*4*d/60000),f=h-n/2,x=h,y=l;";
+                chunk += "if(p<f)x=n/2+p;else if((p-=f)<d)y=l+p;else if((p-=d)<d){y=h;x=h-p;}else if((p-=d)<d){x=l;y=h-p;}else x=l+p-d;";
+                chunk += "ctx.fillStyle=dotCol;ctx.beginPath();ctx.arc(x+0.5,y+0.5,5.5,0,2*Math.PI);ctx.fill();shown=true;}";
+                chunk += "function dot(){if(busy||!cur)return;if(!(dotOn&&devMs!==null)){if(shown){ctx.drawImage(cur,0,0);shown=false;}return;}ctx.drawImage(cur,0,0);mark();}";
+                chunk += "setInterval(dot,50);";
                 chunk += "function canvas(){var c=document.createElement('canvas');c.width=n;c.height=n;return c;}";
 
                 // RGB565 in ein aufrechtes Bild wandeln (rot = Software-Drehung des Panels)
@@ -4976,14 +4975,14 @@
                 chunk += "part(a,x,y+half-1,w,2,y+half-1,2);}";
                 chunk += "function show(next,mode,ms,flaps){var prev=cur,id=++job,list=[],t0=null;cur=next;";
                 chunk += "if(prev&&mode==='flip')list=flaps.filter(function(r){return differs(prev,next,r);});";
-                chunk += "if(!prev||!ms||(mode==='flip'&&!list.length)){busy=false;ctx.drawImage(next,0,0);shown=false;return;}";
+                chunk += "if(!prev||!ms||(mode==='flip'&&!list.length)){busy=false;ctx.drawImage(next,0,0);mark();return;}";
                 chunk += "var total=mode==='flip'?ms*list.length:ms;busy=true;";
-                chunk += "function step(t){if(id!==job)return;if(t0===null)t0=t;var e=t-t0;if(e>=total){busy=false;ctx.drawImage(next,0,0);shown=false;return;}";
+                chunk += "function step(t){if(id!==job)return;if(t0===null)t0=t;var e=t-t0;if(e>=total){busy=false;ctx.drawImage(next,0,0);mark();return;}";
                 chunk += "ctx.drawImage(prev,0,0);";
                 chunk += "if(mode==='flip'){var k=Math.floor(e/ms);for(var i=0;i<k;i++){var d=list[i];ctx.drawImage(next,d[0],d[1],d[2],d[3],d[0],d[1],d[2],d[3]);}";
                 chunk += "var p=(e-k*ms)/ms;flip(prev,next,list[k],p*p*(3-2*p));}";
                 chunk += "else{ctx.globalAlpha=e/total;ctx.drawImage(next,0,0);ctx.globalAlpha=1;}";
-                chunk += "requestAnimationFrame(step);}requestAnimationFrame(step);}";
+                chunk += "mark();requestAnimationFrame(step);}requestAnimationFrame(step);}";
                 chunk += "function load(){fetch('/api/wordimg',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;";
                 chunk += "var rot=+r.headers.get('X-Rot')||0,ms=+r.headers.get('X-Anim')||0,mode=r.headers.get('X-Mode')||'';";
                 chunk += "var flaps=(r.headers.get('X-Flaps')||'').split(';').filter(Boolean).map(function(s){return s.split(',').map(Number);});";
@@ -4993,7 +4992,7 @@
                 chunk += "}).catch(function(){}).then(function(){setTimeout(poll,1000);});}";
                 chunk += "sl.addEventListener('input',function(){cv.style.width=sl.value+'px';out.textContent=sl.value;});";
                 chunk += "sl.addEventListener('change',function(){fetch('/api/setPreviewSize?size='+sl.value,{cache:'no-store'}).catch(function(){});});";
-                chunk += "load();setTimeout(poll,barOn?100:1000);})();</script>";
+                chunk += "load();setTimeout(poll,dotOn?100:1000);})();</script>";
                 chunk += "</body></html>";
                 webserver.sendContent(chunk);
                 webserver.sendContent("");
@@ -6641,7 +6640,7 @@
                     chunk += String("<option value='1'") + (wordClockStyle == 1 ? " selected" : "") + ">Viertel / Dreiviertel</option>";
                     chunk += "</select></div>";
                 }
-                chunk += checkboxRow("wordSeconds", wordClockSeconds, translate("Seconds bar"), translate("A bar runs once around the edge in a minute, clockwise, starting at the top centre on the full minute"));
+                chunk += checkboxRow("wordSeconds", wordClockSeconds, translate("Seconds dot"), translate("A dot travels once around the edge in a minute, clockwise, starting at the top centre on the full minute"));
                 chunk += "<div>" + translate("Font") + " " + infoTip(translate("Font of the letters"));
                 chunk += "<br><select name='wordFont'>";
                 for (uint8_t n = 0; n < WORD_FONT_COUNT; n++) {
@@ -8753,9 +8752,13 @@
             }
 #endif
             webserver.setContentLength(total);
+            webserver.client().setNoDelay(true); // sonst wartet das Senden immer wieder 0,2 s auf die Bestaetigung / otherwise sending keeps waiting 0.2 s for the acknowledgement
             webserver.send(200, "application/octet-stream", "");
-            for (size_t off = 0; off < total; off += 4096) {
-                webserver.sendContent((const char*)buf + off, min((size_t)4096, total - off));
+            for (size_t off = 0; off < total; off += 2872) { // zwei volle TCP-Pakete / two full TCP packets
+                webserver.sendContent((const char*)buf + off, min((size_t)2872, total - off));
+#if BOARD_WAVESHARE_S3_LCD4
+                wordClockDotTick(); // das Senden dauert rund 1 s, der Sekundenpunkt laeuft weiter / sending takes about 1 s, the seconds dot keeps running
+#endif
             }
             });
 #endif

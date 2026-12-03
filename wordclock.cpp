@@ -589,6 +589,13 @@
             }
         }
 
+        // Bild, das waehrend des Zeichnens der neuen Minute noch auf dem Display steht; damit laeuft der Sekundenpunkt
+        // weiter (nullptr = nicht gerade am Zeichnen)
+        // Picture still on the display while the new minute is drawn; with it the seconds dot keeps running
+        // (nullptr = not drawing right now)
+
+        const uint16_t* dotUnder = nullptr;
+
         // Hintergrund (Farbe oder Bild) zeilenweise, die dunklen Buchstaben dabei mit look.dim % eingemischt
         // Background (colour or picture) row by row, with the dark letters blended in at look.dim %
 
@@ -615,6 +622,7 @@
                     line[x] = setPixelBrightness(px);
                 }
                 s.pushImage(0, y, SIZE, 1, line);
+                if (dotUnder && (y & 15) == 0) wordClockDotTick();
             }
         }
 
@@ -736,72 +744,146 @@
             return true;
         }
 
-        // Sekundenbalken: liegt nur auf dem Display, nicht im Bildspeicher (Ueberblendung und Vorschau bleiben unberuehrt).
-        // Ab oben Mitte zur vollen Minute im Uhrzeigersinn einmal aussen herum, je Sekunde ein Sechzigstel.
-        // Seconds bar: lives on the display only, not in the frame buffer (cross-fade and preview stay untouched).
-        // From the top centre at the full minute, clockwise once around the edge, one sixtieth per second.
+        // Sekundenpunkt: liegt nur auf dem Display, nicht im Bildspeicher (Ueberblendung und Vorschau bleiben unberuehrt).
+        // Ab oben Mitte zur vollen Minute wandert er im Uhrzeigersinn in einer Minute einmal aussen herum.
+        // Seconds dot: lives on the display only, not in the frame buffer (cross-fade and preview stay untouched).
+        // From the top centre at the full minute it travels clockwise once around the edge in a minute.
 
-        constexpr int BAR_WIDTH = 4, BAR_PATH = 4 * SIZE;
-        int barLength = 0; // schon gezeichnete Laenge des Pfades / length of the path already drawn
+        constexpr int DOT_R = 5, DOT_INSET = 6, DOT_HALF = DOT_R + 1, DOT_BOX = 2 * DOT_HALF + 1, DOT_TILE = 2 * DOT_BOX;
+        constexpr int DOT_LO = DOT_INSET, DOT_HI = SIZE - 1 - DOT_INSET, DOT_SIDE = DOT_HI - DOT_LO, DOT_PATH = 4 * DOT_SIDE;
+        int dotPos = -1;       // Stelle auf dem Weg, -1 = kein Punkt / position on the path, -1 = no dot
+        bool dotStale = false; // neu zeichnen, auch am selben Platz / draw again even at the same place
+        uint32_t dotBaseMs = 0;       // Millisekunde der Minute beim letzten regulaeren Zeichnen / millisecond of the minute at the last regular draw
+        unsigned long dotBaseAt = 0;  // millis() dazu / millis() belonging to it
+        uint8_t dotDisplay = 1;
 
-        // Bildspeicher an den vier Randstreifen wieder aufs Display (loescht den Balken)
-        // Frame buffer back onto the display along the four edge strips (removes the bar)
+        // Mittelpunkt zur Stelle auf dem Weg
+        // Centre for a position on the path
 
-        void clearBar(uint8_t displayNum) {
-            if (barLength <= 0) return;
-            int ox, oy;
-            clockOrigin(displayNum, ox, oy);
-            pushBackgroundRect(0, 0, BAR_WIDTH, SIZE, ox, oy);
-            pushBackgroundRect(SIZE - BAR_WIDTH, 0, BAR_WIDTH, SIZE, ox, oy);
-            pushBackgroundRect(BAR_WIDTH, 0, SIZE - 2 * BAR_WIDTH, BAR_WIDTH, ox, oy);
-            pushBackgroundRect(BAR_WIDTH, SIZE - BAR_WIDTH, SIZE - 2 * BAR_WIDTH, BAR_WIDTH, ox, oy);
-            barLength = 0;
+        void dotCentre(int pos, int& x, int& y) {
+            constexpr int FIRST = DOT_HI - SIZE / 2; // oben von der Mitte bis rechts / top from the centre to the right
+            x = DOT_HI;
+            y = DOT_LO;
+            if (pos < FIRST) { x = SIZE / 2 + pos; return; }
+            pos -= FIRST;
+            if (pos < DOT_SIDE) { y = DOT_LO + pos; return; }
+            pos -= DOT_SIDE;
+            y = DOT_HI;
+            if (pos < DOT_SIDE) { x = DOT_HI - pos; return; }
+            pos -= DOT_SIDE;
+            x = DOT_LO;
+            if (pos < DOT_SIDE) { y = DOT_HI - pos; return; }
+            y = DOT_LO;
+            x = DOT_LO + pos - DOT_SIDE;
         }
 
-        // Zeichnet den Pfad von barLength bis zur Laenge der aktuellen Sekunde
-        // Draws the path from barLength up to the length of the current second
+        // Bildspeicher am Platz des Punkts wieder aufs Display (loescht ihn)
+        // Frame buffer back onto the display at the place of the dot (removes it)
 
-        void drawBar(uint8_t displayNum, const struct tm& t) {
-            // Fortschritt in Millisekunden der laufenden Minute, so wandert der Balken gleichmaessig. Die Sekunde kommt
-            // aus t (die NTP-Synchronisation setzt die Systemzeit kurz auf 1970, daraus liefe der Balken zurueck), der
-            // Bruchteil aus der Zeit seit dem beobachteten Sekundenwechsel, gedeckelt wie beim Sekundenzeiger.
-            // Progress in milliseconds of the running minute, so the bar moves evenly. The second comes from t (the NTP
-            // synchronisation briefly sets the system time to 1970, the bar would run back then), the fraction from the
-            // time since the observed second change, capped like the second hand.
+        void clearDot(uint8_t displayNum) {
+            if (dotPos < 0) return;
+            int ox, oy, x, y;
+            clockOrigin(displayNum, ox, oy);
+            dotCentre(dotPos, x, y);
+            pushBackgroundRect(x - DOT_HALF, y - DOT_HALF, DOT_BOX, DOT_BOX, ox, oy);
+            dotPos = -1;
+        }
+
+        // Setzt den Punkt an die Stelle zur Millisekunde der Minute; alter und neuer Platz werden in einer kleinen Kachel
+        // zusammengesetzt und in einem Zug gesendet, so flackert er nicht
+        // Moves the dot to the place for the millisecond of the minute; old and new place are composed in a small tile
+        // and sent in one go, so it does not flicker
+
+        void placeDot(uint8_t displayNum, uint32_t msOfMinute) {
+            int target = (int)((uint64_t)msOfMinute * DOT_PATH / 60000u) % DOT_PATH;
+
+            // Kleine Ruecksprünge (bis 1,5 s, etwa nach einer Pause der Schleife) abwarten statt zurueckzuspringen
+            // Wait out small steps back (up to 1.5 s, e.g. after a pause of the loop) instead of jumping back
+
+            if (dotPos >= 0 && (dotPos - target + DOT_PATH) % DOT_PATH < DOT_PATH / 40) target = dotPos;
+            if (target == dotPos && !dotStale) return;
+
+            static LGFX_Sprite tile;
+            const uint16_t* picture = dotUnder ? dotUnder : (const uint16_t*)backgroundSprite.getBuffer();
+            if (!picture || (!tile.getBuffer() && !createSprite16(tile, DOT_TILE, DOT_TILE))) return;
+            int x, y;
+            dotCentre(target, x, y);
+            int x0 = x - DOT_HALF, y0 = y - DOT_HALF, x1 = x0 + DOT_BOX, y1 = y0 + DOT_BOX;
+            if (dotPos >= 0) {
+                int px, py;
+                dotCentre(dotPos, px, py);
+                if (abs(px - x) <= DOT_TILE - DOT_BOX && abs(py - y) <= DOT_TILE - DOT_BOX) {
+                    x0 = min(x0, px - DOT_HALF);
+                    y0 = min(y0, py - DOT_HALF);
+                    x1 = max(x1, px - DOT_HALF + DOT_BOX);
+                    y1 = max(y1, py - DOT_HALF + DOT_BOX);
+                }
+                else { // Sprung, etwa nach Zeitkorrektur: alten Platz einzeln loeschen / jump, e.g. after a time correction: remove the old place on its own
+                    int ox, oy;
+                    clockOrigin(displayNum, ox, oy);
+                    tft.startWrite();
+                    tft.setAddrWindow(ox + px - DOT_HALF, oy + py - DOT_HALF, DOT_BOX, DOT_BOX);
+                    for (int row = 0; row < DOT_BOX; row++) {
+                        tft.writePixels((const lgfx::swap565_t*)(picture + (size_t)(py - DOT_HALF + row) * SIZE + px - DOT_HALF), DOT_BOX);
+                    }
+                    tft.endWrite();
+                }
+            }
+            const int w = x1 - x0, h = y1 - y0;
+            for (int row = 0; row < h; row++) {
+                tile.pushImage(0, row, w, 1, (const lgfx::swap565_t*)(picture + (size_t)(y0 + row) * SIZE + x0));
+            }
+            tile.fillSmoothCircle(x - x0, y - y0, DOT_R, setPixelBrightness(rgbTo565(wordClockColor)));
+            int ox, oy;
+            clockOrigin(displayNum, ox, oy);
+            tft.setClipRect(ox + x0, oy + y0, w, h);
+            tile.pushSprite(&tft, ox + x0, oy + y0);
+            tft.clearClipRect();
+            dotPos = target;
+            dotStale = false;
+        }
+
+        // Regulaeres Zeichnen aus der Uhrzeit der Schleife
+        // Regular drawing from the time of the loop
+
+        void drawDot(uint8_t displayNum, const struct tm& t) {
+            // Millisekunde der laufenden Minute: die Sekunde aus t, der Bruchteil seit Beginn dieser Sekunde. Wird der
+            // Wechsel verspaetet bemerkt (Schleife beschaeftigt), gilt der erwartete Zeitpunkt, hoechstens 20 ms spaeter
+            // je Sekunde; so bleibt der Punkt gleichmaessig.
+            // Millisecond of the running minute: the second from t, the fraction since this second began. If the change
+            // is noticed late (loop busy), the expected moment counts, at most 20 ms later per second; so the dot stays
+            // even.
+
             static long lastWhole = -1;
             static unsigned long boundaryMillis = 0;
             const long whole = (long)t.tm_hour * 3600 + (long)t.tm_min * 60 + t.tm_sec;
             if (whole != lastWhole) {
+                const long passed = whole - lastWhole;
+                const unsigned long now = millis();
+                const unsigned long expected = boundaryMillis + (unsigned long)passed * 1020u;
+                const bool late = lastWhole >= 0 && passed > 0 && passed <= 5 && (long)(now - expected) > 0 && now - expected < 1100u;
+                boundaryMillis = late ? expected : now;
                 lastWhole = whole;
-                boundaryMillis = millis();
             }
             const uint32_t fraction = min<uint32_t>(millis() - boundaryMillis, 999u);
             const uint32_t msOfMinute = (uint32_t)t.tm_sec * 1000u + fraction;
-            const int target = min((int)((uint64_t)msOfMinute * BAR_PATH / 60000u), BAR_PATH);
-            if (target < barLength) clearBar(displayNum);
-            if (target == barLength) return;
-            int ox, oy;
-            clockOrigin(displayNum, ox, oy);
-            const uint16_t colour = setPixelBrightness(rgbTo565(wordClockColor));
-            tft.startWrite();
-            for (int from = barLength; from < target;) {
-                // Abschnitte ab oben Mitte im Uhrzeigersinn: 0 oben rechts (halb), 1 rechts, 2 unten, 3 links, 4 oben links (halb)
-                // Sections from the top centre clockwise: 0 top right (half), 1 right, 2 bottom, 3 left, 4 top left (half)
-                static const int START[6] = { 0, SIZE / 2, SIZE / 2 + SIZE, SIZE / 2 + 2 * SIZE, SIZE / 2 + 3 * SIZE, 4 * SIZE };
-                int side = 0;
-                while (from >= START[side + 1]) side++;
-                const int to = min(target, START[side + 1]);
-                const int a = from - START[side], b = to - START[side]; // Strecke im Abschnitt / stretch in the section
-                if (side == 0) tft.fillRect(ox + SIZE / 2 + a, oy, b - a, BAR_WIDTH, colour);
-                else if (side == 1) tft.fillRect(ox + SIZE - BAR_WIDTH, oy + a, BAR_WIDTH, b - a, colour);
-                else if (side == 2) tft.fillRect(ox + SIZE - b, oy + SIZE - BAR_WIDTH, b - a, BAR_WIDTH, colour);
-                else if (side == 3) tft.fillRect(ox, oy + SIZE - b, BAR_WIDTH, b - a, colour);
-                else tft.fillRect(ox + a, oy, b - a, BAR_WIDTH, colour);
-                from = to;
-            }
-            tft.endWrite();
-            barLength = target;
+            dotBaseMs = msOfMinute;
+            dotBaseAt = millis();
+            dotDisplay = displayNum;
+            placeDot(displayNum, msOfMinute);
         }
+    }
+
+    // Waehrend die Schleife steht (Bild an die Weboberflaeche senden, neue Minute zeichnen): Punkt nach der seit dem
+    // letzten regulaeren Zeichnen vergangenen Zeit weitersetzen
+    // While the loop stands still (sending the picture to the web interface, drawing the new minute): move the dot on
+    // by the time passed since the last regular draw
+
+    void wordClockDotTick() {
+        if (!wordClockEnabled || !wordClockSeconds || flipClockEnabled || pictureFrameActive() || dotPos < 0) return;
+        const unsigned long since = millis() - dotBaseAt;
+        if (since > 5000) return; // nicht mehr die laufende Anzeige / no longer the running display
+        placeDot(dotDisplay, (dotBaseMs + since) % 60000u);
     }
 
     const uint16_t* wordClockPicture() {
@@ -952,14 +1034,12 @@
             const bool wasFading = fading;
             const bool stepped = fading && fadeStep(displayNum);
 
-            // Auch waehrend der Ueberblendung weiterlaufen: ihre Kacheln ueberdecken den Rand, der Balken wird danach ganz
-            // neu gezeichnet. Sonst stuende er 1,5 s still und spraenge dann.
-            // Keep running during the cross-fade as well: its tiles cover the edge, the bar is drawn in full again after
-            // them. Otherwise it would stand still for 1.5 s and then jump.
+            // Auch waehrend der Ueberblendung weiterlaufen; ihre Kacheln koennen den Punkt ueberdecken
+            // Keep running during the cross-fade as well; its tiles may cover the dot
 
-            if (wasFading && stepped) barLength = 0;
-            if (!noTimeYet && wordClockSeconds) drawBar(displayNum, t);
-            else if (!wordClockSeconds) clearBar(displayNum);
+            if (wasFading && stepped) dotStale = true;
+            if (!noTimeYet && wordClockSeconds) drawDot(displayNum, t);
+            else if (!wordClockSeconds) clearDot(displayNum);
             return stepped;
         }
 
@@ -986,7 +1066,9 @@
         if (turned) backgroundSprite.setRotation(rotation);
         look = currentLook();
 
+        dotUnder = (buffers && onlyTime && fromValid) ? fadeFrom : nullptr;
         drawPicture(backgroundSprite, t.tm_hour, t.tm_min, !noTimeYet);
+        dotUnder = nullptr;
         if (turned) backgroundSprite.setRotation(0);
         drawCornerHints(backgroundSprite);
 
@@ -1006,14 +1088,14 @@
             fading = true;
             fadeStartMs = millis();
             fadeLastMs = 0;
-            clearBar(displayNum); // neue Minute: Balken beginnt von vorn / new minute: the bar starts again
+            dotStale = true;
             return fadeStep(displayNum);
         }
 
         int ox, oy;
         clockOrigin(displayNum, ox, oy);
         backgroundSprite.pushSprite(ox, oy);
-        barLength = 0; // das ganze Bild ueberdeckt den Balken / the whole picture covers the bar
+        dotPos = -1; // das ganze Bild ueberdeckt den Punkt / the whole picture covers the dot
         if (buffers) {
             memcpy(fadeFrom, shown, PIXELS * sizeof(uint16_t));
             fromValid = true;
