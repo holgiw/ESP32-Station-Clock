@@ -10,8 +10,8 @@
 - ESP32-S3-Touch-LCD-4: Der Dateimanager zeigt bei eingelegter SD-Karte deren Ordner und Dateien (ansehen, umbenennen, löschen); MQTT meldet SD-Karte und Bilderzahl und setzt die Eigenschaften des Bilderrahmens.
 - ESP32-S3-Touch-LCD-4: Bilderrahmen-Modus (Tab „Bilderrahmen“, Start-Sets „Bilderrahmen“ und „Bilderrahmen_Synology“, MQTT-Befehl `frame`): JPEG-Bilder von der SD-Karte oder vom Synology-Skript `zufallsbild.sh`, mit Bildunterschrift und zuschaltbarer Uhrzeit; ein Tipp lädt das nächste Bild. Skript und Anleitung für die Synology liegen im Ordner `synology/`. Ordner auf der SD-Karte lassen sich auswählen; mehrere Fotos oder ganze Ordner lassen sich hochladen.
 - Vorschau: Das Umklappen der Flip-Uhr und das Aufblenden der Wortuhr sind auch im Browser zu sehen.
-- MQTT-Befehle (Haken „Befehle empfangen“, ab Werk aus): Status auf Anfrage, Display ein/aus, heller/dunkler, Zeitfenster ändern, Uhren Set nach Name aufrufen (siehe API.md).
-- ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Ab Werk nur die Uhrzeit, das Datum ist zuschaltbar.
+- MQTT-Befehle (Haken „Befehle empfangen“, Voreinstellung: aus): Status auf Anfrage, Display ein/aus, heller/dunkler, Zeitfenster ändern, Uhren Set nach Name aufrufen (siehe API.md).
+- ESP32-S3-LCD-1.28 (rund, 240 × 240): Retro-Flip-Uhr (Tab „Flip-Uhr“, Start-Set „Flipuhr“). Voreinstellung ist nur die Uhrzeit, das Datum ist zuschaltbar.
 
 ### Geändert
 - Wortuhr: Neue Standardwerte: Sprechweise „Viertel / Dreiviertel“, Buchstabenfarbe weiß, dunkle Buchstaben 15 %, Aufblenden 1500 ms (gilt für neue Einstellungen und das Start-Set „Wortuhr“).
@@ -31,9 +31,9 @@
 ## 2026-11-30
 
 ### Hinzugefügt
-- ESP32-S3-Touch-LCD-4: Retro-Flip-Uhr (eigener Tab „Flip-Uhr“ bzw. `/api/setMode?flipClock=1`): oben Stunde und Minute als Klappkarten, darunter das Datum (Format einstellbar), 24 oder 12 Stunden (ab Werk nach Sprache), wählbare Farben; auch als Uhren Set (Start-Set „Flipuhr“).
-- ESP32-S3-Touch-LCD-4: Haken „Analoguhr“ im Tab „Analoguhr“ (ab Werk an) schaltet zurück zum Zifferblatt.
-- ESP32-S3-Touch-LCD-4 (480 × 480): Wortuhr als Alternative zum Zifferblatt (eigener Tab „Wortuhr“ bzw. `/api/setMode?wordClock=1`), Worte in 5-Minuten-Schritten, deutsch oder englisch nach der Sprache der Weboberfläche, mit Minutenpunkten in den Ecken, im Englischen AM bzw. PM am Ende der letzten Zeile zuschaltbar (ab Werk aus), im Deutschen zwei Sprechweisen, wählbare Buchstaben- und Hintergrundfarbe, einstellbare Intensität der dunklen Buchstaben, vier Schriften, Auf- und Abblenden beim Wechsel, optional ein eigenes Hintergrundbild (RLE-komprimiert gespeichert, auch in der Sicherung). Die Wortuhr ist auch als Uhren Set wählbar (fünftes Start-Set „Wortuhr“ auf schwarzem Hintergrund), Wechsel im laufenden Betrieb.
+- ESP32-S3-Touch-LCD-4: Retro-Flip-Uhr (eigener Tab „Flip-Uhr“ bzw. `/api/setMode?flipClock=1`): oben Stunde und Minute als Klappkarten, darunter das Datum (Format einstellbar), 24 oder 12 Stunden (Voreinstellung nach Sprache), wählbare Farben; auch als Uhren Set (Start-Set „Flipuhr“).
+- ESP32-S3-Touch-LCD-4: Haken „Analoguhr“ im Tab „Analoguhr“ (Voreinstellung: an) schaltet zurück zum Zifferblatt.
+- ESP32-S3-Touch-LCD-4 (480 × 480): Wortuhr als Alternative zum Zifferblatt (eigener Tab „Wortuhr“ bzw. `/api/setMode?wordClock=1`), Worte in 5-Minuten-Schritten, deutsch oder englisch nach der Sprache der Weboberfläche, mit Minutenpunkten in den Ecken, im Englischen AM bzw. PM am Ende der letzten Zeile zuschaltbar (Voreinstellung: aus), im Deutschen zwei Sprechweisen, wählbare Buchstaben- und Hintergrundfarbe, einstellbare Intensität der dunklen Buchstaben, vier Schriften, Auf- und Abblenden beim Wechsel, optional ein eigenes Hintergrundbild (RLE-komprimiert gespeichert, auch in der Sicherung). Die Wortuhr ist auch als Uhren Set wählbar (fünftes Start-Set „Wortuhr“ auf schwarzem Hintergrund), Wechsel im laufenden Betrieb.
 
 ### Geändert
 - Weboberfläche: Auf dem ESP32-S3-Touch-LCD-4 heißt der Tab „Uhr Einstellungen“ jetzt „Analoguhr“. „WLAN neu verbinden“ und „Uhrzeit aus offenen WLANs holen“ stehen im Tab „WLAN Einstellungen“; Displaytyp, Rotation und Touch-Bedienung im neuen Tab „TFT“.
@@ -80,7 +80,7 @@
   - **Tippen in der Mitte** (überall außerhalb der Ecken) zeigt alle gespeicherten Presets als Miniaturen (3 × 3 je Seite, Wischen blättert, seitlich herausgeschoben): Zifferblatt mit den Zeigern des Sets (Zeigerstellung 10:10:30, Sekundenzeiger und Nabe wie im Preset, eingeblendete Uhrzeit/Datum/Wochentag nur, wenn das Zifferblatt sie einschaltet), das aktive Set in der Akzentfarbe der Weboberfläche umrandet. Antippen wählt das Set, Antippen daneben oder 30 s ohne Berührung schließt.
   - Die Ecken zeigen nach dem Start (nach der Startfahrt der Zeiger) und nach dem Drehen per Touch 30 Sekunden lang einen kurzen Hinweis zu ihrer Funktion: Drehen, Info, WLAN, Hilfe. Die Hinweise gehören zum Zifferblatt-Bild und stehen in der eingestellten Rotation.
   - Ausgelöst wird beim Loslassen; ein Tippen darf sich dabei höchstens 50 Pixel bewegen, ein Wisch beginnt ab 100 Pixel waagerechter Bewegung.
-- Haken „Touch-Bedienung“ im Tab „Uhr Einstellungen“ (nur ESP32-S3-Touch-LCD-4, ab Werk an, Preferences-Schlüssel `touchOn`): Ohne Haken werden alle Touch-Funktionen ignoriert und die Hinweise in den Ecken nicht angezeigt. Die Einstellung wirkt sofort.
+- Haken „Touch-Bedienung“ im Tab „Uhr Einstellungen“ (nur ESP32-S3-Touch-LCD-4, Voreinstellung: an, Preferences-Schlüssel `touchOn`): Ohne Haken werden alle Touch-Funktionen ignoriert und die Hinweise in den Ecken nicht angezeigt. Die Einstellung wirkt sofort.
 - Seite „Presets“: Das aktive Preset hat einen Rahmen in der Akzentfarbe. Wählst du ein Preset auf der Seite, wandert der Rahmen ohne Neuladen.
 
 ### Geändert
@@ -92,7 +92,7 @@
 
 ### Hinzugefügt
 - `buildAll.bat -parallel` baut alle gewählten Chips gleichzeitig (eigene Prozesse, eigener Cache je Chip). Gemessen auf einem Rechner mit 16 Kernen und 15 GB RAM: 10:32 Minuten statt etwa 59 Minuten nacheinander (S3 10:30, S2 10:03, C6 10:13, S3-480 10:31). Mit weniger Arbeitsspeicher kann es langsamer sein. Ohne `-parallel` baut es wie bisher nacheinander. Am Ende stehen jetzt in beiden Fällen die Bauzeit je Chip und die Gesamtzeit.
-- Onboard-LED abschaltbar (ESP32-S2 und ESP32-C6, Boards mit LED): Im Tab „Uhr Einstellungen“ gibt es zwischen „Rocrail“ und „Logging aktivieren“ den Haken „Onboard-LED“ (ab Werk an). Ohne Haken bleibt die LED komplett aus: nicht beim Start (die Einstellung wird schon vor dem Laden der übrigen Einstellungen gelesen), nicht bei Zugriffen auf die Weboberfläche, nicht beim DCF77-Empfang und nicht bei WPS. Preferences-Schlüssel `boardLed`.
+- Onboard-LED abschaltbar (ESP32-S2 und ESP32-C6, Boards mit LED): Im Tab „Uhr Einstellungen“ gibt es zwischen „Rocrail“ und „Logging aktivieren“ den Haken „Onboard-LED“ (Voreinstellung: an). Ohne Haken bleibt die LED komplett aus: nicht beim Start (die Einstellung wird schon vor dem Laden der übrigen Einstellungen gelesen), nicht bei Zugriffen auf die Weboberfläche, nicht beim DCF77-Empfang und nicht bei WPS. Preferences-Schlüssel `boardLed`.
 
 ### Entfernt
 - Adafruit Qualia ESP32-S3 (Ziel `s3qualia`) ist vollständig entfernt: Quelltext (`lgfx_qualia.h`, Displaytyp `TL021_480`, Pinbelegung, Startfolge), `buildAll.bat s3qualia`, Build-Ordner und Release-Paket `uhr4-esp32s3qualia`, `uhr4-s3qualia.bin`, die Abfrage in `flashESP`, die Erkennung von Adafruit-Boards in `port.ps1`/`flashESP.sh`, die README- und Lizenzangaben. Es bleiben vier Ziele: S3, S2, C6 und S3-480.
@@ -173,8 +173,8 @@
   Taster. `buildAll.bat`, `flashESP`, `flashAll`, `checkClocks` und `publish_*.ps1` kennen das Board; `flashESP` erkennt ein fabrikneues
   Qualia (Adafruit-Kennung 239A) und erklärt den Weg in den Download-Modus (BOOT0 halten, Reset drücken).
 - 480x480: Berührung des Displays zeigt 5 Sekunden lang die Seite mit WLAN und IP-Adresse.
-- 480x480: Die Helligkeit wird über das PWM-Register des Port-Expanders geregelt („Hintergrundbeleuchtung PWM“, ab
-  Werk an); der Test-Knopf in den Helligkeitseinstellungen funktioniert wie bei den anderen Uhren.
+- 480x480: Die Helligkeit wird über das PWM-Register des Port-Expanders geregelt („Hintergrundbeleuchtung PWM“, Voreinstellung:
+  an); der Test-Knopf in den Helligkeitseinstellungen funktioniert wie bei den anderen Uhren.
 - 480x480: Der Beeper wird beim Start und regelmäßig im Betrieb ausgeschaltet.
 - Firmware-Update von GitHub: Das 480x480-Board lädt `uhr4-s3lcd4.bin` (die Datei `uhr4-s3.bin` gehört zum ESP32-S3-LCD-1.28).
 - buildAll.bat baut vier Ziele (s3, s2, c6, s3lcd4) und kopiert den Build des 480x480-Boards nach `build_uhr4\esp32s3lcd4`.
@@ -191,7 +191,7 @@
 - README: Bezugsquellen (Beispiele, keine Empfehlung) für Boards und Displays; THIRD_PARTY_LICENSES um FreeSerif und die Qualia-Startfolge ergänzt.
 - Uhrzeit, Datum und Wochentag lassen sich jetzt auch bei Displays ohne Streifen anzeigen (rund, 240x240, 480x480): im Zifferblatt-Designer unter
   „Uhrzeit, Datum, Wochentag auf dem Zifferblatt“ (gleiche Einstellungen wie der Streifen: Schrift, Farbe, Größe, Format, Position; je Zifferblatt in
-  `stripcfg_*.txt`). Ab Werk aus. Der Text liegt hinter den Zeigern und steckt im Zifferblatt-Cache, ohne Sekunden und ohne blinkenden Doppelpunkt; er
+  `stripcfg_*.txt`). Voreinstellung: aus. Der Text liegt hinter den Zeigern und steckt im Zifferblatt-Cache, ohne Sekunden und ohne blinkenden Doppelpunkt; er
   ändert sich einmal pro Minute (auf dem 480er-Board kostet das ein kurzes Aussetzen des Sekundenzeigers). Ohne PSRAM (ESP32-C6) nicht verfügbar.
 - Neue Adressen zur Kontrolle: `/api/faceimg` (Zifferblatt-Cache, wie er zum Display geht) und `/api/frameimg` (zuletzt gezeichnetes Bild mit Zeigern), beide RGB565.
 - 480x480: Die Erkennung eines verschobenen oder gestörten Bildes ist verbessert: Nach einem Neustart des Panel-Treibers zählt die Uhr die Unruhe des Starts eine halbe Sekunde lang nicht mehr (vorher löste ein Neustart weitere Neustarts aus, auch 3–4 beim Einschalten), und die Pausen um das Bildende haben keinen blinden Bereich mehr. Neu: Prüfung, dass die Bounce-Puffer lückenlos aufeinander folgen; `/api/lcdstats` meldet `posErrors` und die letzte Auffälligkeit (`anom`).
@@ -237,7 +237,7 @@
 - Helligkeitsseite: Neben „Minimale“ und „Maximale Helligkeit“ gibt es je einen Knopf „Test 10 s“. Er zeigt den Wert im
   Feld (auch ungespeichert) 10 Sekunden lang auf der Uhr, danach gilt wieder die normale Helligkeit.
 - Das Kästchen „Uhrzeit aus offenen WLANs holen“ steht jetzt im Tab „Uhr Einstellungen“ (unter „WLAN neu verbinden“).
-- MQTT-Meldung (alle Chips, ab Werk aus, Seite „MQTT“ in der Navigation): Die Uhr veröffentlicht ihren Status als
+- MQTT-Meldung (alle Chips, Voreinstellung: aus, Seite „MQTT“ in der Navigation): Die Uhr veröffentlicht ihren Status als
   retained-Nachrichten an einen MQTT-Broker, z. B. den von openHAB - einmal nach dem Start, einmal um Mitternacht und wenn
   sich ihre IP-Adresse ändert: `<Basis-Topic>/<Hostname>/` mit `info` (JSON mit `host`, `ip`, `chip`, `display`, `version`; daraus kann openHAB eine
   Uhrenliste mit Links bauen), `ip`, `host`, `chip`, `display`, `version`, `time_ok`, `heap_kb`, `rssi` und `uptime_s`
@@ -272,7 +272,7 @@
     Firmware erst nach vollständiger Prüfung. Während des Updates zeigt das Display den Fortschritt, die
     übrige Uhr pausiert, WLAN-Scans unterbleiben, das Funk-Energiesparen ist aus; hängt ein Update, startet
     die Uhr nach 3 Minuten neu.
-  - Beleuchtung an GPIO 40, ab Werk geregelt. Fotowiderstand an GPIO 2/4/5, Taster 16, DCF77 17, RTC am I2C
+  - Beleuchtung an GPIO 40, per Voreinstellung geregelt. Fotowiderstand an GPIO 2/4/5, Taster 16, DCF77 17, RTC am I2C
     6/7 des eingebauten Lagesensors. Das Board hat keine LED, die Option „DCF77 Sync LED Blink“ entfällt.
   - Rotation „automatisch“ (Tab „Uhr Einstellungen“, nur dieses Board): Der Lagesensor QMI8658 dreht das
     Zifferblatt aufrecht, sobald eine neue Lage 1,5 s anliegt; flach liegend bleibt die Rotation. Beim
@@ -281,7 +281,7 @@
   - `flashESP.bat`/`flashESP.sh` erkennen das Board am CH343P (USB-Kennung 1A86:55D3), fragen keinen
     Displaytyp ab und flashen den Build aus `esp32s3`. Antwortet am Wandler keine uhr4, fragen sie vorher
     nach.
-- Uhrzeit aus offenen WLANs (alle Builds, Tab „NTP Zeitzone“, ab Werk an): Verbindet sich die Uhr beim Start
+- Uhrzeit aus offenen WLANs (alle Builds, Tab „NTP Zeitzone“, Voreinstellung: an): Verbindet sich die Uhr beim Start
   mit keinem gespeicherten WLAN (außer Reichweite oder kein Zugang, z. B. falsches Passwort), verbindet sie sich
   ohne RTC kurz mit bis zu sechs offenen WLANs (ab -85 dBm, gleiche Namen nur einmal, je 15 s, insgesamt höchstens 60 s) und holt die
   Zeit: NTP, dann der `Date:`-Kopf einer HTTP-Antwort (erst ohne DNS: Gateway, 1.1.1.1; dann per Name),
@@ -292,7 +292,7 @@
 - Zifferblatt-Designer, Streifen Uhrzeit/Datum: Die Einstellungen stehen in drei Gruppen Uhrzeit, Datum und
   Wochentag. Jede Gruppe hat „anzeigen“, einen Regler „Größe“ und die Position (automatisch oder X/Y); dazu
   Zeitformat, Sekunden und Blinken bei der Uhrzeit, das Datumsformat beim Datum.
-  - Neu: Wochentag ausgeschrieben in der Sprache der Weboberfläche (Deutsch, sonst Englisch), ab Werk aus.
+  - Neu: Wochentag ausgeschrieben in der Sprache der Weboberfläche (Deutsch, sonst Englisch), Voreinstellung: aus.
     Automatisch stehen die eingeschalteten Zeilen in der Reihenfolge Uhrzeit, Wochentag, Datum mit gleichen
     Abständen; quer steht der Wochentag vor dem Datum.
   - Größe bei eingebauten Schriften 50–200 %, bei Designer-Schriften (VLW) 8–120 px (bisher zwei Zahlenfelder,
@@ -345,7 +345,7 @@
 - WLAN-Verbindung beim Start: Statt des drehenden Zeichens (/ - \ -) zeigt die Uhr ein animiertes WLAN-Symbol (Punkt und drei Bögen, die nacheinander aufleuchten).
 - Zeigersatz „Sekundenfeld“ (erzeugt, meist Satz 3): Der Sekundenzeiger ist filigraner (halbe Nadelbreite, Scheibe am Drehpunkt nur halb so groß).
   Die Uhr legt seine Datei einmalig neu an; eigene Zeigersätze bleiben unberührt.
-- Logging ist ab Werk aus und schaltet sich nach 24 Stunden oder nach 9 Logdateien selbst ab (die Logdateien bleiben bei der
+- Logging ist per Voreinstellung aus und schaltet sich nach 24 Stunden oder nach 9 Logdateien selbst ab (die Logdateien bleiben bei der
   24-Stunden-Abschaltung erhalten). Es wird auch nach einem Firmware-Update nicht mehr von selbst eingeschaltet.
 - Zifferblätter und Zeiger werden beim Vergrößern (z. B. eine Sicherung mit 240er-Zifferblättern auf einem größeren Display
   oder ein kleineres hochgeladenes Bild) weich interpoliert statt in Pixelblöcken; bei Zeigern ohne Saum zur Transparenzfarbe.

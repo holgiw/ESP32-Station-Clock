@@ -74,7 +74,7 @@
       pickFgTip: 'Schriftfarbe aus dem Zifferblatt oder der Vorschau aufnehmen: danach in die Zeichenfl\u00e4che oder die Vorschau klicken',
       stripOvHint: 'Die Anzeige geh\u00f6rt zum Zifferblatt (Einstellungen in stripcfg_Name.txt) und liegt hinter den Zeigern. '
       + '\u00c4nderungen hier zeigt die Uhr sofort an, gespeichert werden sie mit \u201eAnzeige speichern\u201c oder mit dem Zifferblatt. '
-      + 'Ab Werk ist alles aus. X/Y = Mitte der Zeile auf dem Zifferblatt; ohne Sekunden und ohne blinkenden Doppelpunkt, die Anzeige \u00e4ndert sich nur einmal pro Minute. Ohne PSRAM nicht verf\u00fcgbar.',
+      + 'Voreinstellung: alles aus. X/Y = Mitte der Zeile auf dem Zifferblatt; ohne Sekunden und ohne blinkenden Doppelpunkt, die Anzeige \u00e4ndert sich nur einmal pro Minute. Ohne PSRAM nicht verf\u00fcgbar.',
       hub: 'Nabe und Sekundenzeiger', hubSize: 'Nabe:', hubColor: 'Farbe:', hubTake: 'Aktuelle Farbe', hubTakeTip: 'Farbe aus dem Werkzeugkasten (Pipette, Palette, Farbfeld) f\u00fcr die Nabe \u00fcbernehmen', hubSave: 'Speichern',
       secPiv: 'Drehpunkt Sekundenzeiger:', secCtr: 'Mitte', hmPiv: 'Drehpunkt Stunde und Minute:', secOver: 'Sekundenzeiger \u00fcber den anderen Zeigern',
       hubHint: 'Nabe = Mittelpunkt \u00fcber den Zeigern, 0 = keine Nabe. Ein Drehpunkt au\u00dferhalb der Mitte ergibt ein Sekundenfeld: '

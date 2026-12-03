@@ -13,4 +13,4 @@
 
 extern const char FACE_DESIGNER_HTML[];
 extern const uint8_t FACE_DESIGNER_CSS_GZ[919];
-extern const uint8_t FACE_DESIGNER_JS_GZ[24820];
+extern const uint8_t FACE_DESIGNER_JS_GZ[24782];

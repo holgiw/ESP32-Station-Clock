@@ -143,10 +143,10 @@ Helligkeit.
 	ESP32-C6: ADC_3V 1, ADC (Messung) 2, ADC_GND 3 (Stiftleiste)
 	ESP32-S3: ADC_3V 2, ADC (Messung) 4, ADC_GND 5 (Stiftleiste)
 Hintergrundbeleuchtung per PWM (Haken "Hintergrundbeleuchtung regeln" im Helligkeits-Tab):
-	ESP32-S2: Pin 3, bei GC9D01 und Displaytyp "GC9A01 mit BL" ab Werk an
-	ESP32-C6: Pin 22, auf dem Waveshare-Board fest verdrahtet, ab Werk an
-	ESP32-S3: Pin 40, auf dem Waveshare-Board fest verdrahtet, ab Werk an
-	ESP32-S3-Touch-LCD-4: PWM-Register des Port-Expanders CH32V003 (kein Pin), ab Werk an
+	ESP32-S2: Pin 3, bei GC9D01 und Displaytyp "GC9A01 mit BL" per Voreinstellung an
+	ESP32-C6: Pin 22, auf dem Waveshare-Board fest verdrahtet, Voreinstellung: an
+	ESP32-S3: Pin 40, auf dem Waveshare-Board fest verdrahtet, Voreinstellung: an
+	ESP32-S3-Touch-LCD-4: PWM-Register des Port-Expanders CH32V003 (kein Pin), Voreinstellung: an
 Unbedingt Schaltplan und Platinenentwurf beachten: Die TFTs haben unterschiedliche Pin-Reihenfolgen.
 Auf die Beschriftung achten (VCC, GND usw.).
 
@@ -158,7 +158,7 @@ TFT (Display 1, Pflicht):
 	TFT_MOSI: 11
 	TFT_DC: 33
 	TFT_RST: 5
-	TFT_Backlight: 3 (Hintergrundbeleuchtung, nur wenn "Hintergrundbeleuchtung regeln (Pin 3)" im Helligkeits-Tab eingeschaltet ist - beim GC9D01 und Displaytyp "GC9A01 mit BL" ab Werk an)
+	TFT_Backlight: 3 (Hintergrundbeleuchtung, nur wenn "Hintergrundbeleuchtung regeln (Pin 3)" im Helligkeits-Tab eingeschaltet ist - beim GC9D01 und Displaytyp "GC9A01 mit BL" per Voreinstellung an)
 
 Chip-Select (steuert der Sketch selbst, nicht LovyanGFX - pin_cs ist in lgfx_config.h -1):
 	CS_1 (Display 1): 12
