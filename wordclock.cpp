@@ -218,14 +218,16 @@
         constexpr int MAX_PIECES = 10;
 
         // kind: 0 = fliesst in der Zeile, 1 = neue Zeile, ganz links (Stunde, Minute, Anfang eines zusammengesetzten Wortes),
-        // 2 = neue Zeile, rechtsbuendig (Rest eines zusammengesetzten Wortes, UHR),
-        // 3 = ganz rechts in der Zeile des Wortes davor (UND), passt es dort nicht, in der naechsten Zeile,
+        // 2 = eigener Block, rechtsbuendig, in einer spaeteren Zeile, beliebig weit darunter (UHR),
+        // 3 = eigener Block, ganz rechts (UND), in der Zeile des Wortes davor, wenn es dort noch passt, sonst darunter,
+        // am liebsten in der vorletzten Zeile; UHR und UND sollen moeglichst stehen bleiben,
         // 4 = eigener Block, rechtsbuendig, mit freier Zeile davor (ZWANZIG, DREISSIG ...: bei der naechsten Minute kommt
         // EIN und UND darueber, das Wort bleibt stehen),
         // 5 = Zehnerwort einer zusammengesetzten Zahl: eigener Block, rechtsbuendig, ganz unten, leere Zeilen davor erlaubt
         // kind: 0 = flows along the row, 1 = new row, far left (hour, minute, start of a compound word),
-        // 2 = new row, right-aligned (rest of a compound word, UHR),
-        // 3 = far right in the row of the word before (UND), in the next row if it does not fit there,
+        // 2 = block of its own, right-aligned, in a later row, any distance below (UHR),
+        // 3 = block of its own, far right (UND), in the row of the word before if it still fits there, else below,
+        // preferably in the second to last row; UHR and UND should stay where they are as far as possible,
         // 4 = block of its own, right-aligned, with a free row before it (ZWANZIG, DREISSIG ...: the next minute
         // adds EIN and UND above, the word stays),
         // 5 = tens word of a compound number: block of its own, right-aligned, at the very bottom, empty rows before it allowed
@@ -289,8 +291,8 @@
             for (int i = from; i < to; i++) {
                 const int len = (int)strlen(piece[i].text);
                 const int kind = piece[i].kind;
-                const bool right = kind >= 2; // (4 und 5 stehen allein in ihrem Block / 4 and 5 stand alone at the start of their block)
-                int col = kind >= 4 ? COLS - len : col0;
+                const bool right = kind >= 2; // (2 bis 5 stehen allein in ihrem Block / 2 to 5 stand alone in their block)
+                int col = kind >= 2 ? COLS - len : col0;
                 if (i > from) {
                     const bool fits = kind == 3 ? used < COLS - len : (kind == 0 && used + 1 + len <= COLS);
                     if (closed || !fits) {
@@ -307,7 +309,7 @@
             return line + 1;
         }
 
-        struct ExactOption { int8_t row; uint8_t col0, size, changed; int32_t score; };
+        struct ExactOption { int8_t row; uint8_t col0, size, changed, end; int32_t score; }; // end: Spalte hinter dem letzten Buchstaben der letzten Zeile / column after the last letter of the last row
         constexpr int MAX_OPTIONS = 48;
 
         // Die Woerter der Uhrzeit; split: 13 bis 19 (deutsch) als zwei getrennte Woerter, z. B. DREI und ZEHN
@@ -367,7 +369,7 @@
             const int lastRow = german() ? ROWS - 1 : ROWS - 2; // englisch: letzte Zeile fuer AM/PM / English: last row for AM/PM
             int starts[MAX_PIECES + 1], blocks = 0;
             for (int i = 0; i < count; i++) {
-                if (i == 0 || piece[i].kind == 1 || piece[i].kind >= 4) starts[blocks++] = i;
+                if (i == 0 || piece[i].kind != 0) starts[blocks++] = i;
             }
             starts[blocks] = count;
 
@@ -391,7 +393,7 @@
                 for (int i = from; i < to && b == blocks - 1; i++) bottom = bottom || piece[i].kind >= 4;
                 for (int row = 0; row <= lastRow; row++) {
                     for (int col0 = 0; col0 + firstLen <= COLS; col0++) {
-                        if (piece[from].kind >= 4 && col0 > 0) continue; // Lage steht fest / position is fixed
+                        if (piece[from].kind >= 2 && col0 > 0) continue; // Spalte steht fest / column is fixed
                         if (col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
                         const int size = layoutBlock(piece, from, to, col0, lineOf, colOf);
                         if (row + size - 1 > lastRow || optionCount[b] >= MAX_OPTIONS) continue;
@@ -406,8 +408,13 @@
                                 }
                             }
                         }
-                        const int ideal = blocks == 1 ? 0 : b * (lastRow - (size - 1)) / (blocks - 1);
-                        option[b][optionCount[b]++] = { (int8_t)row, (uint8_t)col0, (uint8_t)size, (uint8_t)changed, (int32_t)(changed * 3000 + moved * 300 + (row - ideal) * (row - ideal)) };
+                        // UHR und UND: Verschieben zaehlt fuenffach, UND steht am liebsten in der vorletzten Zeile
+                        // UHR and UND: moving counts five times, UND prefers the second to last row
+                        const int stay = (piece[from].kind == 2 || piece[from].kind == 3) ? 5 : 1;
+                        int ideal = blocks == 1 ? 0 : b * (lastRow - (size - 1)) / (blocks - 1);
+                        if (piece[from].kind == 3) ideal = lastRow - 1;
+                        const int end = colOf[to - 1] + (int)strlen(piece[to - 1].text);
+                        option[b][optionCount[b]++] = { (int8_t)row, (uint8_t)col0, (uint8_t)size, (uint8_t)changed, (uint8_t)end, (int32_t)(changed * 3000 + moved * 300 * stay + (row - ideal) * (row - ideal)) };
                     }
                 }
             }
@@ -420,7 +427,11 @@
                     before[b][k] = -1;
                     for (int q = 0; b > 0 && q < optionCount[b - 1]; q++) {
                         const int gap = piece[starts[b]].kind == 4 ? 1 : 0; // eine freie Zeile davor / one free row before
-                        if (best[b - 1][q] == NO_SCORE || option[b - 1][q].row + option[b - 1][q].size + gap > option[b][k].row) continue;
+                        // UND darf in der letzten Zeile des Blocks davor stehen, wenn dort noch Platz ist
+                        // UND may share the last row of the block before if there is still room
+                        const ExactOption& o0 = option[b - 1][q];
+                        const int share = (piece[starts[b]].kind == 3 && o0.end < COLS - (int)strlen(piece[starts[b]].text)) ? 1 : 0;
+                        if (best[b - 1][q] == NO_SCORE || o0.row + o0.size - share + gap > option[b][k].row) continue;
                         if (best[b - 1][q] + option[b][k].score < best[b][k]) {
                             best[b][k] = best[b - 1][q] + option[b][k].score;
                             before[b][k] = (int8_t)q;
@@ -736,13 +747,23 @@
         // Zeichnet den Pfad von barLength bis zur Laenge der aktuellen Sekunde
         // Draws the path from barLength up to the length of the current second
 
-        void drawBar(uint8_t displayNum) {
-            // Fortschritt in Millisekunden der laufenden Minute, so wandert der Balken gleichmaessig
-            // Progress in milliseconds of the running minute, so the bar moves evenly
-            struct timeval now;
-            gettimeofday(&now, nullptr);
-            const uint32_t msOfMinute = (uint32_t)(now.tv_sec % 60) * 1000u + (uint32_t)(now.tv_usec / 1000);
-            const int target = (int)((uint64_t)msOfMinute * BAR_PATH / 60000u);
+        void drawBar(uint8_t displayNum, const struct tm& t) {
+            // Fortschritt in Millisekunden der laufenden Minute, so wandert der Balken gleichmaessig. Die Sekunde kommt
+            // aus t (die NTP-Synchronisation setzt die Systemzeit kurz auf 1970, daraus liefe der Balken zurueck), der
+            // Bruchteil aus der Zeit seit dem beobachteten Sekundenwechsel, gedeckelt wie beim Sekundenzeiger.
+            // Progress in milliseconds of the running minute, so the bar moves evenly. The second comes from t (the NTP
+            // synchronisation briefly sets the system time to 1970, the bar would run back then), the fraction from the
+            // time since the observed second change, capped like the second hand.
+            static long lastWhole = -1;
+            static unsigned long boundaryMillis = 0;
+            const long whole = (long)t.tm_hour * 3600 + (long)t.tm_min * 60 + t.tm_sec;
+            if (whole != lastWhole) {
+                lastWhole = whole;
+                boundaryMillis = millis();
+            }
+            const uint32_t fraction = min<uint32_t>(millis() - boundaryMillis, 999u);
+            const uint32_t msOfMinute = (uint32_t)t.tm_sec * 1000u + fraction;
+            const int target = min((int)((uint64_t)msOfMinute * BAR_PATH / 60000u), BAR_PATH);
             if (target < barLength) clearBar(displayNum);
             if (target == barLength) return;
             int ox, oy;
@@ -914,8 +935,16 @@
 
         const bool dirty = forceRender || clockFrameDirty[i];
         if (!dirty && key == lastKey) {
+            const bool wasFading = fading;
             const bool stepped = fading && fadeStep(displayNum);
-            if (!fading && !noTimeYet && wordClockSeconds) drawBar(displayNum);
+
+            // Auch waehrend der Ueberblendung weiterlaufen: ihre Kacheln ueberdecken den Rand, der Balken wird danach ganz
+            // neu gezeichnet. Sonst stuende er 1,5 s still und spraenge dann.
+            // Keep running during the cross-fade as well: its tiles cover the edge, the bar is drawn in full again after
+            // them. Otherwise it would stand still for 1.5 s and then jump.
+
+            if (wasFading && stepped) barLength = 0;
+            if (!noTimeYet && wordClockSeconds) drawBar(displayNum, t);
             else if (!wordClockSeconds) clearBar(displayNum);
             return stepped;
         }
