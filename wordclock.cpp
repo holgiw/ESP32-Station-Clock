@@ -349,6 +349,18 @@
 
         constexpr int32_t NO_SCORE = 0x3FFFFFFF;
 
+        // Gegen das Einbrennen wandert "ES IST" ("IT IS") jede Stunde eine Spalte nach rechts und danach wieder zurueck:
+        // Spalte 0, 1 ... 5, 5 ... 1, 0 im Zwoelfstundentakt (um Mitternacht und Mittag steht es links)
+        // Against burn-in "ES IST" ("IT IS") moves one column to the right every hour and then back again:
+        // column 0, 1 ... 5, 5 ... 1, 0 over twelve hours (at midnight and noon it is at the left)
+
+        int exactShift = 0;
+
+        int shiftOfHour(int hour) {
+            const int h = hour % 12;
+            return h < 6 ? h : 11 - h;
+        }
+
         // Bloecke: Stunde mit UHR, Minute usw.; jeder Block steht in aufeinanderfolgenden Zeilen. Gewaehlt werden Zeile und
         // Spalte so, dass moeglichst wenige Buchstaben des festen Rasters ueberschrieben werden (Woerter, die dort schon
         // stehen, leuchten an ihrem Platz); bei gleicher Zahl moeglichst gleichmaessig ueber die Hoehe verteilt.
@@ -393,8 +405,9 @@
                 for (int i = from; i < to && b == blocks - 1; i++) bottom = bottom || piece[i].kind >= 4;
                 for (int row = 0; row <= lastRow; row++) {
                     for (int col0 = 0; col0 + firstLen <= COLS; col0++) {
+                        if (b == 0 && (row != 0 || col0 != exactShift)) continue; // ES IST: oberste Zeile, Spalte nach der Stunde / ES IST: top row, column by the hour
                         if (piece[from].kind >= 2 && col0 > 0) continue; // Spalte steht fest / column is fixed
-                        if (col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
+                        if (b > 0 && col0 > 0 && strncmp(grid[row] + col0, piece[from].text, firstLen) != 0) continue; // sonst nur ganz links / otherwise far left only
                         const int size = layoutBlock(piece, from, to, col0, lineOf, colOf);
                         if (row + size - 1 > lastRow || optionCount[b] >= MAX_OPTIONS) continue;
                         if (bottom && row + size - 1 != lastRow) continue; // ZWANZIG usw. ganz unten / ZWANZIG etc. at the very bottom
@@ -472,6 +485,7 @@
 
         void buildExact(uint16_t (&mask)[ROWS], int hour, int minute) {
             fillExact();
+            exactShift = historyOn ? shiftOfHour(hour) : 0; // Vorschaubilder (Uhren Sets) ohne Verschiebung / preview pictures (clock sets) without shift
             if (historyOn && historyKey != hour * 60 + minute) {
                 if (historyKey >= 0) {
                     memcpy(historyBefore, historyNow, sizeof(historyBefore));
