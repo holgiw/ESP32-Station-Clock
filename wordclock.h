@@ -15,7 +15,7 @@
     constexpr uint8_t WORD_FONT_COUNT = 4;
     constexpr uint16_t WORD_FADE_DEFAULT = 1500;        // Dauer der Ueberblendung in ms / duration of the cross-fade in ms
     constexpr uint16_t WORD_FADE_MAX = 3000;
-    constexpr const char* WORD_BG_PATH = "/wordbg.bmp"; // Hintergrundbild 480x480 / background picture 480x480
+    constexpr const char* WORD_BG_PATH = "/wordbg.bmp"; // das erste Hintergrundbild 480x480 / the first background picture 480x480
 
     extern bool wordClockEnabled;
     extern uint8_t wordClockStyle;  // nur deutsch: 0 = Viertel nach/vor, 1 = Viertel/Dreiviertel / German only: 0 or 1
@@ -26,7 +26,7 @@
     extern uint32_t wordClockBg;    // Hintergrundfarbe, 0xRRGGBB / background colour, 0xRRGGBB
     extern bool wordClockSeconds;   // Sekundenpunkt am Rand, ab oben Mitte / seconds dot along the edge, from the top centre
     extern bool wordClockExact;     // true = Uhrzeit auf die Minute genau, Buchstaben wechseln / true = time to the minute, letters change
-    extern bool wordClockUseImage;  // Bild statt Hintergrundfarbe / picture instead of the background colour
+    extern String wordClockImage;   // Dateiname des Hintergrundbilds statt der Hintergrundfarbe, leer = keins / file name of the background picture instead of the colour, empty = none
 
     const char* wordClockFontName(uint8_t index);
     void loadWordClockSettings();
@@ -51,6 +51,16 @@
     bool wordClockQueryIsWord(const String& query);
     bool wordClockMatches(const String& query);
     bool wordClockThumb(const String& query, int size, uint16_t* dest);
+
+    // Hintergrundbilder: "wordbg.bmp" oder "wordbg_<Name>.bmp"; jedes Wortuhr-Set merkt sich seins (Parameter wordImage)
+    // Background pictures: "wordbg.bmp" or "wordbg_<name>.bmp"; every word clock set remembers its own (parameter wordImage)
+
+    bool isWordBgFile(const String& name);
+    String wordClockImageFromParam(const String& value);
+    String wordClockImageParam(const String& file);
+    std::vector<String> wordClockImageFiles();
+    void wordClockImageRemoved(const String& file);
+    bool wordClockImageThumb(const String& file, int size, uint16_t* dest);
 
     // Zeichnet bzw. blendet die Wortuhr fuer renderClockFrame(). false = nichts gesendet.
     // Draws or fades the word clock for renderClockFrame(). false = nothing sent.

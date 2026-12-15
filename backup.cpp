@@ -334,7 +334,9 @@
             String key = info.key;
 
             bool wifiKey = isBackupWifiKey(key);
-            if (!isBackupExcludedKey(key) && (includeWifi || !wifiKey)) {
+            int presetIndex;
+            bool presetName;
+            if (!isBackupExcludedKey(key) && !parsePresetPrefKey(key, presetIndex, presetName) && (includeWifi || !wifiKey)) {
                 const char* k = info.key;
                 String type, value;
                 switch (info.type) {
@@ -381,6 +383,15 @@
 
         if (!preferences.isKey(PK_DISPLAY_TYPE)) out += "u8\t" + String(PK_DISPLAY_TYPE) + "\t" + String(displayType) + "\n";
 
+        // Uhren Sets unter ihren NVS-Schluesselnamen - so liest sie auch eine aeltere Firmware ein
+        // Presets under their NVS key names - that way an older firmware restores them too
+
+        for (int i = 0; i < MAX_PRESETS; i++) {
+            if (presets[i].name.isEmpty() || presets[i].url.isEmpty()) continue;
+            out += "str\t" + pkPresetName(i) + "\t" + backupEscape(presets[i].name) + "\n";
+            out += "str\t" + pkPresetUrl(i) + "\t" + backupEscape(presets[i].url) + "\n";
+        }
+
         if (includeWifi) {
             String encrypted = backupEncrypt(wifiPlain);
             backupWipe(wifiPlain);
@@ -416,7 +427,7 @@
             return name.endsWith(".ttf") || name.endsWith(".otf") || name.endsWith(".woff") || name.endsWith(".woff2");
         }
 #if BOARD_WAVESHARE_S3_LCD4
-        if (name == "wordbg.bmp") return true; // Hintergrundbild der Wortuhr / word clock background picture
+        if (isWordBgFile(name)) return true; // Hintergrundbilder der Wortuhr / word clock background pictures
 #endif
         if (name.startsWith("stripfont_")) return name.endsWith(".vlw");
         if (name.startsWith("stripcfg_") || name.startsWith("facecfg_")) return name.endsWith(".txt");
@@ -869,6 +880,9 @@
         if (key.length() == 0 || key.length() > 15) return false; // NVS-Schluessel max. 15 Zeichen
                                                                    // NVS keys max. 15 chars
         if (isBackupKeptKey(key, allowWifi, keepBrightness, otherType)) return false;
+        int presetIndex;
+        bool presetName;
+        if (parsePresetPrefKey(key, presetIndex, presetName)) return false; // Uhren Sets: readBackupPresets()
         bool wifiKey = isBackupWifiKey(key);
         if (!wifiKey && onlyWifi) return false;
         const char* k = key.c_str();
@@ -999,8 +1013,7 @@
             }
         });
         for (int i = 0; i < MAX_PRESETS; i++) {
-            String urlKey = pkPresetUrl(i);
-            String url = preferences.getString(urlKey.c_str(), "");
+            String url = presets[i].url;
             int q = url.indexOf('?');
             if (q < 0) continue;
             int pos = url.indexOf("?hubSize=", q);
@@ -1009,7 +1022,7 @@
             int start = pos + 9;
             int end = url.indexOf('&', start);
             long v = url.substring(start, end < 0 ? url.length() : end).toInt();
-            preferences.putString(urlKey.c_str(), setPresetUrlParam(url, "hubSize", String(scale(v))));
+            presets[i].url = setPresetUrlParam(url, "hubSize", String(scale(v)));
         }
     }
 
@@ -1029,21 +1042,40 @@
         DEBUG_PRINTLN("[Backup] Restore failed: " + error);
     }
 
+    // Uhren Sets der Sicherung aus settings.txt nach presets[] lesen; mergeRestoredPresets() speichert sie
+    // Read the backup's presets from settings.txt into presets[]; mergeRestoredPresets() saves them
+
+    void readBackupPresets(const String& settings) {
+        for (int i = 0; i < MAX_PRESETS; i++) {
+            presets[i].name = "";
+            presets[i].url = "";
+        }
+        forEachBackupLine(settings, [&](const String& line) {
+            int t1 = line.indexOf('\t');
+            int t2 = (t1 < 0) ? -1 : line.indexOf('\t', t1 + 1);
+            if (t2 < 0) return;
+            int index;
+            bool isName;
+            if (!parsePresetPrefKey(line.substring(t1 + 1, t2), index, isName)) return;
+            (isName ? presets[index].name : presets[index].url) = backupUnescape(line.substring(t2 + 1));
+        });
+    }
+
     // Presets nach dem Wiederherstellen zusammenfuehren: die vorhandenen (keptNames/keptUrls, vor
-    // applyBackupSettings() gelesen) bleiben auf ihren Plaetzen, ein gleichnamiges der Sicherung ersetzt sie dort.
+    // readBackupPresets() gemerkt) bleiben auf ihren Plaetzen, ein gleichnamiges der Sicherung ersetzt sie dort.
     // Presets der Sicherung mit neuem Namen kommen in freie Plaetze, ohne freien Platz fallen sie weg (Log).
 
-    // Merge presets after the restore: the existing ones (keptNames/keptUrls, read before applyBackupSettings())
+    // Merge presets after the restore: the existing ones (keptNames/keptUrls, saved before readBackupPresets())
     // stay in their slots, a backup preset with the same name replaces them there. Backup presets with a new name
     // go into free slots, without a free slot they are dropped (log).
 
-    void mergeRestoredPresets(std::vector<String> keptNames, std::vector<String> keptUrls) {
+    bool mergeRestoredPresets(std::vector<String> keptNames, std::vector<String> keptUrls) {
         std::vector<String> addNames, addUrls;
         int replaced = 0;
         for (int i = 0; i < MAX_PRESETS; i++) {
-            String n = preferences.getString(pkPresetName(i).c_str(), "");
-            if (n.isEmpty()) continue;
-            String u = preferences.getString(pkPresetUrl(i).c_str(), "");
+            String n = presets[i].name;
+            String u = presets[i].url;
+            if (n.isEmpty() || u.isEmpty()) continue;
 #if !BOARD_WAVESHARE_S3_LCD4
             if (u.indexOf("wordClock=true") >= 0 || u.indexOf("pictureFrame=true") >= 0) continue; // Wortuhr nur auf dem 480x480-Board / word clock on the 480x480 board only
 #endif
@@ -1067,11 +1099,12 @@
                 u = addUrls[next];
                 next++;
             }
-            if (n.isEmpty()) preferences.remove(pkPresetName(i).c_str()); else preferences.putString(pkPresetName(i).c_str(), n);
-            if (u.isEmpty()) preferences.remove(pkPresetUrl(i).c_str()); else preferences.putString(pkPresetUrl(i).c_str(), u);
+            presets[i].name = n;
+            presets[i].url = u;
         }
         DEBUG_PRINTLN("[Backup] Presets: " + String(replaced) + " replaced, " + String(next) + " added from the backup" +
                       (next < addNames.size() ? ", " + String(addNames.size() - next) + " skipped (no free slot)" : String("")));
+        return savePresets();
     }
 
     // Zeigersaetze der Sicherung, deren Nummer hier die Firmware belegt (0, 1, 2 und der Sekundenfeld-Satz, siehe
@@ -1426,17 +1459,18 @@
                 backupRestoreFail("backup contains no settings");
                 return;
             }
-            // Vorhandene Presets merken - applyBackupSettings() ersetzt sie, mergeRestoredPresets() holt sie zurueck
-            // Remember the existing presets - applyBackupSettings() replaces them, mergeRestoredPresets() restores them
+            // Vorhandene Presets merken - readBackupPresets() ersetzt sie, mergeRestoredPresets() holt sie zurueck
+            // Remember the existing presets - readBackupPresets() replaces them, mergeRestoredPresets() restores them
 
             std::vector<String> keptNames, keptUrls;
             for (int i = 0; i < MAX_PRESETS; i++) {
-                keptNames.push_back(preferences.getString(pkPresetName(i).c_str(), ""));
-                keptUrls.push_back(preferences.getString(pkPresetUrl(i).c_str(), ""));
+                keptNames.push_back(presets[i].name);
+                keptUrls.push_back(presets[i].url);
             }
             std::vector<HandSetMove> handSetMoves = placeRenamedHandSets(backupRestore->tempHandIds);
             applyBackupSettings(backupRestore->settings, backupRestore->applyWifi, backupRestore->keepBrightness, backupRestore->otherType,
                                 backupRestore->wifiPlain);
+            readBackupPresets(backupRestore->settings);
             applyHandSetMoves(handSetMoves);
             completeHandSets();
             upgradeHandFiles();
@@ -1469,8 +1503,12 @@
             if (!hasStripCfg) preferences.remove(PK_STRIP_CFG_DONE);
             if (backupRestore->otherType) scaleBackupHubSizes(backupRestore->settings, from.clock); // nur Presets der Sicherung
                                                                                                     // only the backup's presets
-            mergeRestoredPresets(keptNames, keptUrls);
+            bool presetsSaved = mergeRestoredPresets(keptNames, keptUrls);
             backupWipe(backupRestore->wifiPlain);
+            if (!presetsSaved) {
+                backupRestoreFail("the presets could not be saved");
+                return;
+            }
             backupRestore->phase = BackupRestoreState::END;
             DEBUG_PRINTLN("[Backup] Restore complete: " + String(backupRestore->restoredFiles.size()) + " files");
         }

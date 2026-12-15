@@ -27,36 +27,149 @@
     }
 
 
+    // Die Uhren Sets stehen als CSV-Datei in LittleFS: Kopfzeile, dann je belegtem Platz "Platz;Name;URL",
+    // die URL ohne IP-Adresse. Der NVS (20 KB) ist dafuer zu klein und verwirft lange Eintraege ohne Meldung.
+
+    // The presets are stored as a CSV file in LittleFS: header line, then "slot;name;URL" per used slot, the
+    // URL without IP address. The NVS (20 KB) is too small for them and drops long entries silently.
+
+    // Feld in Anfuehrungszeichen, wenn es ; oder " enthaelt / field quoted if it contains ; or "
+    static String csvField(const String& value) {
+        if (value.indexOf(';') < 0 && value.indexOf('"') < 0) return value;
+        String quoted = value;
+        quoted.replace("\"", "\"\"");
+        return "\"" + quoted + "\"";
+    }
+
+    // Liest das Feld ab pos und setzt pos hinter das Trennzeichen
+    // Reads the field at pos and moves pos behind the separator
+
+    static String csvNext(const String& line, int& pos, char sep) {
+        String out;
+        const int len = line.length();
+        bool quoted = sep == ';' && pos < len && line[pos] == '"'; // nur CSV / CSV only
+        if (quoted) pos++;
+        while (pos < len) {
+            char c = line[pos++];
+            if (quoted && c == '"') {
+                if (pos < len && line[pos] == '"') pos++; // "" steht fuer " / "" stands for "
+                else { quoted = false; continue; }
+            }
+            else if (!quoted && c == sep) break;
+            out += c;
+        }
+        return out;
+    }
+
+    static void readPresetFile(const char* path, char sep) {
+        File f = LittleFS.open(path, "r");
+        if (!f) return;
+        while (f.available()) {
+            String line = f.readStringUntil('\n');
+            if (line.startsWith("\xEF\xBB\xBF")) line.remove(0, 3); // BOM
+            if (line.endsWith("\r")) line.remove(line.length() - 1);
+            if (line.isEmpty() || !isdigit((uint8_t)line[0])) continue; // Kopfzeile / header line
+            int pos = 0;
+            int slot = csvNext(line, pos, sep).toInt();
+            if (slot < 0 || slot >= MAX_PRESETS) continue;
+            String name = csvNext(line, pos, sep);
+            String url = csvNext(line, pos, sep);
+            if (name.isEmpty() || url.isEmpty()) continue;
+            presets[slot].name = name;
+            presets[slot].url = url;
+        }
+        f.close();
+    }
+
+
+    // Ist key ein NVS-Schluessel eines Uhren Sets ("preset<i>_name" oder "preset<i>_url")?
+    // Is key an NVS key of a preset ("preset<i>_name" or "preset<i>_url")?
+
+    bool parsePresetPrefKey(const String& key, int& index, bool& isName) {
+        int us = key.indexOf('_');
+        if (!key.startsWith("preset") || us <= 6) return false;
+        index = key.substring(6, us).toInt();
+        if (index < 0 || index >= MAX_PRESETS) return false;
+        isName = key == pkPresetName(index);
+        return isName || key == pkPresetUrl(index);
+    }
+
+
+    // Uhren Sets aus dem NVS uebernehmen (erster Start nach dem Update, aeltere Firmware zwischendurch): neue
+    // Namen kommen dazu, die Datei hat Vorrang. true, wenn der NVS noch Schluessel der Sets hat.
+
+    // Take over presets from the NVS (first start after the update, older firmware in between): new names are
+    // added, the file takes precedence. true if the NVS still holds preset keys.
+
+    static bool importNvsPresets() {
+        bool found = false;
+        bool merge = false; // aus der Datei gelesene Sets haben Vorrang / sets read from the file take precedence
+        for (int i = 0; i < MAX_PRESETS; i++) merge = merge || !presets[i].name.isEmpty();
+        for (int i = 0; i < MAX_PRESETS; i++) {
+            String nameKey = pkPresetName(i);
+            String urlKey = pkPresetUrl(i);
+            bool hasName = preferences.isKey(nameKey.c_str());
+            bool hasUrl = preferences.isKey(urlKey.c_str());
+            if (!hasName && !hasUrl) continue;
+            found = true;
+            if (!hasName || !hasUrl) continue; // Rest eines gescheiterten Speicherns / leftover of a failed save
+            String name = preferences.getString(nameKey.c_str(), "");
+            String url = preferences.getString(urlKey.c_str(), "");
+            if (name.isEmpty() || url.isEmpty()) continue;
+            int slot = i;
+            if (merge) {
+                bool known = false;
+                int freeSlot = -1;
+                for (int k = 0; k < MAX_PRESETS; k++) {
+                    if (presets[k].name == name) known = true;
+                    if (freeSlot < 0 && presets[k].name.isEmpty()) freeSlot = k;
+                }
+                if (known || freeSlot < 0) continue;
+                if (!presets[slot].name.isEmpty()) slot = freeSlot;
+            }
+            presets[slot].name = name;
+            presets[slot].url = url;
+        }
+        return found;
+    }
+
+
     // Presets laden und dabei die gespeicherte IP-Adresse durch die aktuelle IP des ESP ersetzen
     // Load presets, replacing the stored IP address with the ESP's current IP
 
     void loadPresets() {
 
         for (int i = 0; i < MAX_PRESETS; i++) {
-            String nameKey = pkPresetName(i);
-            String urlKey = pkPresetUrl(i);
+            presets[i].name = "";
+            presets[i].url = "";
+        }
+        bool haveFile = LittleFS.exists(PRESETS_PATH);
+        bool oldFile = !haveFile && LittleFS.exists(PRESETS_OLD_PATH); // Tabulator-getrennt / tab separated
+        if (haveFile) readPresetFile(PRESETS_PATH, ';');
+        else if (oldFile) readPresetFile(PRESETS_OLD_PATH, '\t');
+        bool inNvs = importNvsPresets();
+        bool cleaned = false;
 
-            presets[i].name = preferences.getString(nameKey.c_str(), "");
-            presets[i].url = preferences.getString(urlKey.c_str(), "");
+        for (int i = 0; i < MAX_PRESETS; i++) {
 
-            // Alte "rotation="-Parameter entfernen und dauerhaft fixen (nur bei
-            // Aenderung schreiben, spart Flash-Verschleiss).
-
-            // Remove legacy "rotation=" parameters and fix permanently (write
-            // only on change, saves flash wear).
+            // Alte "rotation="-Parameter entfernen
+            // Remove legacy "rotation=" parameters
 
             if (presets[i].url.indexOf("rotation=") != -1) {
-                String cleaned = stripRotationParam(presets[i].url);
-                if (cleaned != presets[i].url) {
-                    presets[i].url = cleaned;
-                    preferences.putString(urlKey.c_str(), presets[i].url);
+                String url = stripRotationParam(presets[i].url);
+                if (url != presets[i].url) {
+                    presets[i].url = url;
+                    cleaned = true;
                 }
             }
 
-            // Ersetze die gespeicherte IP durch die aktuelle IP des ESP
-            // Replace the stored IP with the ESP's current IP
+            // Die aktuelle IP des ESP vor die URL setzen bzw. die gespeicherte ersetzen
+            // Put the ESP's current IP in front of the URL or replace the stored one
 
-            if (presets[i].url.startsWith("http://")) {
+            if (presets[i].url.startsWith("/")) {
+                presets[i].url = "http://" + ipAddress + presets[i].url;
+            }
+            else if (presets[i].url.startsWith("http://")) {
                 int ipEnd = presets[i].url.indexOf('/', 7); // Suche Ende der IP-Adresse
                                                             // Find end of IP address
                 if (ipEnd != -1) {
@@ -69,17 +182,42 @@
                 }
             }
         }
+
+        // Die NVS-Schluessel erst entfernen, wenn die Datei geschrieben ist - das macht dort auch Platz frei
+        // Remove the NVS keys only once the file is written - that also frees space there
+
+        if (!(inNvs || cleaned || oldFile) || !savePresets()) return;
+        if (oldFile) LittleFS.remove(PRESETS_OLD_PATH);
+        if (inNvs) {
+            for (int i = 0; i < MAX_PRESETS; i++) {
+                String nameKey = pkPresetName(i);
+                String urlKey = pkPresetUrl(i);
+                if (preferences.isKey(nameKey.c_str())) preferences.remove(nameKey.c_str());
+                if (preferences.isKey(urlKey.c_str())) preferences.remove(urlKey.c_str());
+            }
+            DEBUG_PRINTLN("[Preset] Presets moved from NVS to " PRESETS_PATH);
+        }
     }
 
 
-    // Presets speichern und dabei die aktuelle IP-Adresse des ESP in der URL verwenden
-    // Save presets, using the ESP's current IP address in the URL
+    // Presets speichern und dabei die aktuelle IP-Adresse des ESP in der URL verwenden. Geschrieben wird in eine
+    // Hilfsdatei, die die alte erst vollstaendig ersetzt. false, wenn das Speichern scheitert.
 
-    void savePresets() {
+    // Save presets, using the ESP's current IP address in the URL. Writes into a temporary file which replaces
+    // the old one only when complete. false if saving fails.
 
-        for (int i = 0; i < MAX_PRESETS; i++) {
-            String nameKey = pkPresetName(i);
-            String urlKey = pkPresetUrl(i);
+    bool savePresets() {
+
+        File f = LittleFS.open(PRESETS_TMP_PATH, "w");
+
+        // Mit BOM, damit Tabellenprogramme Umlaute richtig lesen
+        // With BOM so that spreadsheet programs read umlauts correctly
+
+        const String header = "\xEF\xBB\xBF" "Platz;Name;URL\r\n";
+        size_t expected = header.length();
+        size_t written = f ? f.print(header) : 0;
+
+        for (int i = 0; f && i < MAX_PRESETS; i++) {
 
             // Ersetze eine vorhandene IP-Adresse durch die aktuelle IP des ESP
             // Replace an existing IP address with the ESP's current IP
@@ -94,19 +232,38 @@
                 }
             }
 
-            // Nur schreiben bei tatsaechlicher Aenderung - das Formular sendet
-            // immer alle MAX_PRESETS Eintraege mit (spart Flash-Verschleiss).
+            if (presets[i].name.isEmpty() || presets[i].url.isEmpty()) continue;
 
-            // Only write on actual change - the form always submits all
-            // MAX_PRESETS entries (saves flash wear).
+            // Tabulator und Zeilenende haben in Name und URL nichts zu suchen
+            // Tab and line end do not belong into name and URL
 
-            if (preferences.getString(nameKey.c_str(), "") != presets[i].name) {
-                preferences.putString(nameKey.c_str(), presets[i].name);
+            for (const char* c : { "\t", "\r", "\n" }) {
+                presets[i].name.replace(c, "_");
+                presets[i].url.replace(c, "");
             }
-            if (preferences.getString(urlKey.c_str(), "") != presets[i].url) {
-                preferences.putString(urlKey.c_str(), presets[i].url);
+            String url = presets[i].url;
+            if (url.startsWith("http://")) {
+                int pathStart = url.indexOf('/', 7);
+                url = pathStart < 0 ? String("/") : url.substring(pathStart);
             }
+            String line = String(i) + ";" + csvField(presets[i].name) + ";" + csvField(url) + "\r\n";
+            expected += line.length();
+            written += f.print(line);
         }
+
+        bool ok = (bool)f && written == expected;
+        if (f) f.close();
+        if (ok) {
+            File check = LittleFS.open(PRESETS_TMP_PATH, "r");
+            ok = check && check.size() == expected;
+            if (check) check.close();
+        }
+        if (ok) ok = LittleFS.rename(PRESETS_TMP_PATH, PRESETS_PATH);
+        if (!ok) {
+            LittleFS.remove(PRESETS_TMP_PATH);
+            DEBUG_PRINTLN("[Preset] Saving the presets failed");
+        }
+        return ok;
     }
 
 
@@ -229,7 +386,7 @@
     }
 #endif
 
-    bool createPresetFromPreferences(const String& customName) {
+    PresetResult createPresetFromPreferences(const String& customName) {
 
         // Suche das erste leere Preset
         // Find the first empty preset
@@ -247,7 +404,7 @@
 
         if (presetIndex == -1) {
             DEBUG_PRINTLN("[Preset] No empty preset slot available");
-            return false;
+            return PRESET_FULL;
         }
 
         // Lese die aktuellen Einstellungen aus den Preferences
@@ -318,17 +475,18 @@
         presets[presetIndex].name = presetName;
         presets[presetIndex].url = url;
 
-        // Schreibe das Preset in die Preferences
-        // Write the preset to the preferences
+        // Schreibe das Preset in die Datei
+        // Write the preset to the file
 
-        String nameKey = pkPresetName(presetIndex);
-        String urlKey = pkPresetUrl(presetIndex);
-        preferences.putString(nameKey.c_str(), presetName);
-        preferences.putString(urlKey.c_str(), url);
+        if (!savePresets()) {
+            presets[presetIndex].name = "";
+            presets[presetIndex].url = "";
+            return PRESET_WRITE_FAILED;
+        }
 
         DEBUG_PRINTLN("[Preset] Created preset: " + presetName);
         DEBUG_PRINTLN("[Preset] URL: " + url);
-        return true;
+        return PRESET_OK;
     }
 
 
@@ -448,15 +606,15 @@
     }
 
     // Zeigersatz-Nummern in allen Uhren Sets (Parameter handSet) und im aktiven Satz durch fn ersetzen. Gibt die
-    // Zahl der geaenderten Uhren Sets zurueck.
+    // Zahl der geaenderten Uhren Sets zurueck; gespeichert werden sie vom Aufrufer.
 
     // Replace hand set numbers in all presets (parameter handSet) and in the active set through fn. Returns the
-    // number of changed presets.
+    // number of changed presets; the caller saves them.
 
     int rewriteHandSetRefs(const std::function<String(const String&)>& fn) {
         int changed = 0;
         for (int i = 0; i < MAX_PRESETS; i++) {
-            String url = preferences.getString(pkPresetUrl(i).c_str(), "");
+            String url = presets[i].url;
             int q = url.indexOf('?');
             if (q < 0) continue;
             int pos = url.indexOf("?handSet=", q);
@@ -466,7 +624,7 @@
             String value = url.substring(start, end < 0 ? url.length() : end);
             String moved = fn(value);
             if (moved != value) {
-                preferences.putString(pkPresetUrl(i).c_str(), setPresetUrlParam(url, "handSet", moved));
+                presets[i].url = setPresetUrlParam(url, "handSet", moved);
                 changed++;
             }
         }
@@ -498,12 +656,14 @@
             preferences.putString(PK_RENUM_PLAN, plan);
         };
         const char* parts[] = { "hour", "minute", "second" };
+        loadPresets();
 
         if (stage <= 1) {
             rewriteHandSetRefs([&](const String& v) -> String {
                 for (const auto& pr : pairs) if (pr.first == v) return String("~" + pr.second);
                 return v;
             });
+            savePresets();
             String sub = preferences.getString(PK_SUBDIAL_SET, "");
             for (const auto& pr : pairs) {
                 if (pr.first == sub) { preferences.putString(PK_SUBDIAL_SET, String("~") + pr.second); break; }
@@ -535,10 +695,10 @@
             setStage(4);
         }
         rewriteHandSetRefs([](const String& v) -> String { return v.startsWith("~") ? v.substring(1) : v; });
+        savePresets();
         String sub = preferences.getString(PK_SUBDIAL_SET, "");
         if (sub.startsWith("~")) preferences.putString(PK_SUBDIAL_SET, sub.substring(1));
         preferences.remove(PK_RENUM_PLAN);
-        loadPresets();
         DEBUG_PRINTLN("[Starter] Hand sets renumbered: " + String(pairs.size()) + " moved");
     }
 

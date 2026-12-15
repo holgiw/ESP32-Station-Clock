@@ -231,6 +231,7 @@
     bool writeRleAsBmp(const String& path, const std::function<void(const uint8_t*, size_t)>& out) ;
     bool streamRleFaceAsStandardBmp(const String& path, const char* contentType = "image/bmp") ;
     bool drawFaceThumbStreamed(const String& faceFile, LGFX_Sprite& canvas, int oy, int size) ;
+    void sendPreviewCacheHeader() ;
     bool sendPresetPreviewBmp(const String& faceFile, const String& handSetName, uint16_t hubColorRgb565, uint8_t hubSize, bool showSecond, const String& presetUrl = "") ;
     void setLedOff() ;
     void setLedOn() ;

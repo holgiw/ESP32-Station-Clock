@@ -1,4 +1,5 @@
 #include "uhr4.h"
+#include <algorithm>
 
 #if BOARD_WAVESHARE_S3_LCD4
 
@@ -9,7 +10,7 @@
     uint16_t wordClockFade = WORD_FADE_DEFAULT;
     uint32_t wordClockColor = WORD_COLOR_DEFAULT;
     uint32_t wordClockBg = 0;
-    bool wordClockUseImage = false;
+    String wordClockImage;
     bool wordClockExact = false;
     bool wordClockSeconds = true;
 
@@ -22,14 +23,14 @@
             uint8_t style, font, dim;
             uint16_t fade;
             uint32_t color, bg;
-            bool useImage;
+            String image; // Dateiname des Hintergrundbilds, leer = Hintergrundfarbe / file name of the background picture, empty = background colour
             bool exact;
         };
 
         WordLook look = {}; // gilt fuer das Zeichnen / applies to drawing
 
         WordLook currentLook() {
-            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockUseImage, wordClockExact };
+            return { wordClockStyle, wordClockFont, wordClockDim, wordClockFade, wordClockColor, wordClockBg, wordClockImage, wordClockExact };
         }
 
         // Werte aus der Set-Abfrage, fehlende wie aktuell eingestellt
@@ -55,7 +56,7 @@
             w.bg = colour("wordBg", w.bg);
             bool found = false;
             const String image = queryParamValue(query, "wordImage", &found);
-            if (found) w.useImage = image == "1" || image.equalsIgnoreCase("true");
+            if (found) w.image = wordClockImageFromParam(image);
             const String exact = queryParamValue(query, "wordExact", &found);
             if (found) w.exact = exact == "1" || exact.equalsIgnoreCase("true");
             return w;
@@ -545,14 +546,25 @@
         }
 
         uint16_t* bgImage = nullptr; // geladenes Bild im PSRAM / loaded picture in PSRAM
+        String bgImageFile;          // Datei, aus der bgImage stammt / file bgImage comes from
         bool bgImageTried = false;   // nach einem Fehlschlag nicht jede Minute neu / no retry every minute after a failure
 
+        // Das Bild des gerade gezeichneten Aussehens; wechselt es (Set, Vorschau), wird das andere geladen
+        // The picture of the look being drawn; if it changes (set, preview), the other one is loaded
+
         const uint16_t* backgroundImage() {
-            if (!look.useImage) return nullptr;
+            if (look.image.isEmpty()) return nullptr;
+            if (bgImageFile != look.image) {
+                free(bgImage);
+                bgImage = nullptr;
+                bgImageTried = false;
+                bgImageFile = look.image;
+            }
             if (!bgImage && !bgImageTried) {
                 bgImageTried = true;
+                const String path = "/" + look.image;
                 bgImage = (uint16_t*)preferPsramMalloc(PIXELS * sizeof(uint16_t));
-                if (bgImage && (!LittleFS.exists(WORD_BG_PATH) || !loadFaceBmpInto(WORD_BG_PATH, bgImage, SIZE, SIZE))) {
+                if (bgImage && (!LittleFS.exists(path) || !loadFaceBmpInto(path, bgImage, SIZE, SIZE))) {
                     DEBUG_PRINTLN("[WORDCLOCK] Background picture missing or unreadable");
                     free(bgImage);
                     bgImage = nullptr;
@@ -899,7 +911,7 @@
         char colours[40];
         snprintf(colours, sizeof(colours), "&wordColor=%06lX&wordBg=%06lX", (unsigned long)w.color, (unsigned long)w.bg);
         return "wordClock=true&wordStyle=" + String(w.style) + "&wordFont=" + String(w.font) +
-               colours + "&wordImage=" + (w.useImage ? "true" : "false") + "&wordExact=" + (w.exact ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
+               colours + "&wordImage=" + wordClockImageParam(w.image) + "&wordExact=" + (w.exact ? "true" : "false") + "&wordDim=" + String(w.dim) + "&wordFade=" + String(w.fade);
     }
 
     String wordClockPresetParams() {
@@ -907,7 +919,7 @@
     }
 
     String wordClockStarterParams() {
-        return presetParams({ 1, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, false, false });
+        return presetParams({ 1, 0, WORD_DIM_DEFAULT, WORD_FADE_DEFAULT, WORD_COLOR_DEFAULT, 0x000000, String(), false });
     }
 
     bool wordClockQueryIsWord(const String& query) {
@@ -919,7 +931,7 @@
         if (!wordClockEnabled) return false;
         const WordLook a = lookFromQuery(query), b = currentLook();
         return a.style == b.style && a.font == b.font && a.dim == b.dim && a.fade == b.fade &&
-               a.color == b.color && a.bg == b.bg && a.useImage == b.useImage && a.exact == b.exact;
+               a.color == b.color && a.bg == b.bg && a.image == b.image && a.exact == b.exact;
     }
 
     bool wordClockThumb(const String& query, int size, uint16_t* dest) {
@@ -953,6 +965,101 @@
         return true;
     }
 
+    // Dateiname eines Hintergrundbilds: "wordbg.bmp" oder "wordbg_<Name>.bmp", Name 1 bis 30 Zeichen aus A-Z a-z 0-9 _ -
+    // (nicht true, false, 0 oder 1: so heissen im Parameter wordImage "ein" und "aus")
+
+    // File name of a background picture: "wordbg.bmp" or "wordbg_<name>.bmp", name 1 to 30 characters from A-Z a-z 0-9 _ -
+    // (not true, false, 0 or 1: those mean "on" and "off" in the parameter wordImage)
+
+    bool isWordBgFile(const String& name) {
+        if (name == "wordbg.bmp") return true;
+        if (!name.startsWith("wordbg_") || !name.endsWith(".bmp")) return false;
+        const int length = (int)name.length() - 11;
+        if (length < 1 || length > 30) return false;
+        for (int i = 7; i < 7 + length; i++) {
+            const char c = name[i];
+            if (!isalnum((uint8_t)c) && c != '_' && c != '-') return false;
+        }
+        const String stem = name.substring(7, name.length() - 4);
+        return !(stem == "0" || stem == "1" || stem.equalsIgnoreCase("true") || stem.equalsIgnoreCase("false"));
+    }
+
+    // Parameter wordImage: false, 0 oder leer = kein Bild, true oder 1 = wordbg.bmp, sonst der Name des Bilds
+    // Parameter wordImage: false, 0 or empty = no picture, true or 1 = wordbg.bmp, otherwise the name of the picture
+
+    String wordClockImageFromParam(const String& value) {
+        if (value.isEmpty() || value == "0" || value.equalsIgnoreCase("false")) return "";
+        if (value == "1" || value.equalsIgnoreCase("true")) return "wordbg.bmp";
+        String stem;
+        for (size_t i = 0; i < value.length() && stem.length() < 30; i++) {
+            const char c = value[i];
+            stem += (isalnum((uint8_t)c) || c == '-') ? c : '_';
+        }
+        const String file = "wordbg_" + stem + ".bmp";
+        return isWordBgFile(file) ? file : String("");
+    }
+
+    String wordClockImageParam(const String& file) {
+        if (file.isEmpty()) return "false";
+        if (file == "wordbg.bmp") return "true";
+        return file.substring(7, file.length() - 4);
+    }
+
+    // Alle hochgeladenen Hintergrundbilder, wordbg.bmp zuerst, die anderen nach Namen
+    // All uploaded background pictures, wordbg.bmp first, the others by name
+
+    std::vector<String> wordClockImageFiles() {
+        std::vector<String> files;
+        for (const FsEntry& e : LittleFS.rootEntries()) {
+            if (!e.dir && isWordBgFile(e.name)) files.push_back(e.name);
+        }
+        std::sort(files.begin(), files.end(), [](const String& a, const String& b) {
+            if (a == "wordbg.bmp") return b != a;
+            if (b == "wordbg.bmp") return false;
+            return a.compareTo(b) < 0;
+        });
+        return files;
+    }
+
+    // Ein Bild wurde geloescht: war es gewaehlt, gilt wieder die Hintergrundfarbe
+    // A picture was deleted: if it was chosen, the background colour applies again
+
+    void wordClockImageRemoved(const String& file) {
+        if (wordClockImage == file) {
+            wordClockImage = "";
+            saveWordClockSettings();
+        }
+        wordClockImageChanged();
+    }
+
+    // Miniatur (size x size, RGB565) eines Hintergrundbilds; false ohne Bild oder Speicher
+    // Thumbnail (size x size, RGB565) of a background picture; false without picture or memory
+
+    bool wordClockImageThumb(const String& file, int size, uint16_t* dest) {
+        const String path = "/" + file;
+        if (!isWordBgFile(file) || size <= 0 || !dest || !LittleFS.exists(path)) return false;
+        uint16_t* src = (uint16_t*)preferPsramMalloc(PIXELS * sizeof(uint16_t));
+        if (!src) return false;
+        const bool ok = loadFaceBmpInto(path, src, SIZE, SIZE);
+        for (int y = 0; ok && y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                int r = 0, g = 0, b = 0;
+                for (int dy = 0; dy < 3; dy++) {
+                    for (int dx = 0; dx < 3; dx++) {
+                        const int sx = (x * 3 + dx) * SIZE / (size * 3), sy = (y * 3 + dy) * SIZE / (size * 3);
+                        const uint16_t p = src[(size_t)sy * SIZE + sx];
+                        r += p >> 11;
+                        g += (p >> 5) & 0x3F;
+                        b += p & 0x1F;
+                    }
+                }
+                dest[y * size + x] = (uint16_t)(((r / 9) << 11) | ((g / 9) << 5) | (b / 9));
+            }
+        }
+        free(src);
+        return ok;
+    }
+
     const char* wordClockFontName(uint8_t index) {
         return FONTS[index < WORD_FONT_COUNT ? index : 0].name;
     }
@@ -966,7 +1073,9 @@
         wordClockFade = min(preferences.getUShort(PK_WORD_FADE, WORD_FADE_DEFAULT), WORD_FADE_MAX);
         wordClockColor = preferences.getUInt(PK_WORD_COLOR, WORD_COLOR_DEFAULT) & 0xFFFFFF;
         wordClockBg = preferences.getUInt(PK_WORD_BG, 0) & 0xFFFFFF;
-        wordClockUseImage = preferences.getBool(PK_WORD_IMAGE, false);
+        wordClockImage = preferences.isKey(PK_WORD_IMAGE_FILE) ? preferences.getString(PK_WORD_IMAGE_FILE, "")
+                                                               : String(preferences.getBool(PK_WORD_IMAGE, false) ? "wordbg.bmp" : ""); // Einstellung vor den Bildnamen / setting from before picture names
+        if (!isWordBgFile(wordClockImage)) wordClockImage = "";
         wordClockExact = preferences.getBool(PK_WORD_EXACT, false);
         wordClockSeconds = preferences.getBool(PK_WORD_SECONDS, true);
     }
@@ -987,7 +1096,8 @@
         preferences.putUShort(PK_WORD_FADE, wordClockFade);
         preferences.putUInt(PK_WORD_COLOR, wordClockColor);
         preferences.putUInt(PK_WORD_BG, wordClockBg);
-        preferences.putBool(PK_WORD_IMAGE, wordClockUseImage);
+        preferences.putString(PK_WORD_IMAGE_FILE, wordClockImage);
+        preferences.putBool(PK_WORD_IMAGE, !wordClockImage.isEmpty()); // fuer eine aeltere Firmware / for an older firmware
         preferences.putBool(PK_WORD_EXACT, wordClockExact);
         preferences.putBool(PK_WORD_SECONDS, wordClockSeconds);
 
@@ -1005,6 +1115,7 @@
     void wordClockImageChanged() {
         free(bgImage);
         bgImage = nullptr;
+        bgImageFile = "";
         bgImageTried = false;
         clockFrameDirty[0] = true;
     }

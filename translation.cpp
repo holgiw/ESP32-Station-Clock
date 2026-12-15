@@ -270,6 +270,7 @@
         { "Scanning for WiFi networks - the page will reload automatically in 10 seconds", "Suche nach WLAN-Netzwerken - die Seite l&auml;dt sich in 10 Sekunden automatisch neu" },
         { "Language updated", "Sprache ge&auml;ndert" },
         { "Preset created", "Preset erstellt" },
+        { "The preset could not be saved - is the storage full?", "Das Preset konnte nicht gespeichert werden - ist der Speicher voll?" },
         { "Preset applied", "Preset angewendet" },
         { "File renamed", "Datei umbenannt" },
         { "Clock face uploaded", "Zifferblatt hochgeladen" },
@@ -346,6 +347,10 @@
         { "Picture as background", "Bild als Hintergrund" },
         { "Shows the uploaded picture instead of the background colour", "Zeigt das hochgeladene Bild statt der Hintergrundfarbe" },
         { "No picture uploaded yet", "Noch kein Bild hochgeladen" },
+        { "uploaded on", "hochgeladen am" },
+        { "No picture (background colour)", "Kein Bild (Hintergrundfarbe)" },
+        { "Add picture", "Bild hinzuf&uuml;gen" },
+        { "Picture behind the letters; every clock set remembers its own. Pictures are cropped to a square and scaled to 480 x 480 in the browser", "Bild hinter den Buchstaben; jedes Uhren Set merkt sich sein eigenes. Die Bilder werden im Browser quadratisch zugeschnitten und auf 480 x 480 gebracht" },
         { "Background picture", "Hintergrundbild" },
         { "The picture is cropped to a square and scaled to 480 x 480 in the browser, stored right away and shown as background", "Das Bild wird im Browser quadratisch zugeschnitten und auf 480 x 480 gebracht, sofort gespeichert und als Hintergrund angezeigt" },
         { "Uploading picture", "Bild wird hochgeladen" },
@@ -456,6 +461,7 @@
         // Full backup (backup.cpp, /backup)
 
         { "Backup", "Sicherung" },
+        { "Backup&nbsp;/&nbsp;Update", "Sicherung&nbsp;/&nbsp;Update" },
         { "Create Backup", "Sicherung erstellen" },
         { "Saves all settings, presets, clock faces and hand sets in one file", "Speichert alle Einstellungen, Presets, Zifferbl&auml;tter und Zeigers&auml;tze in einer Datei" },
         { "For troubleshooting, the backup also contains the status page and all log files - they are not restored", "Zur Fehlersuche enth&auml;lt die Sicherung au&szlig;erdem die Statusseite und alle Logdateien - sie werden nicht wiederhergestellt" },

@@ -48,18 +48,12 @@
     static bool pfDelivery = false, pfDeliveryOk = true; // Lieferung des Synology-Skripts / delivery of the Synology script
 #endif
 
-    // Miniatur eines Wortuhr- oder Flip-Uhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
-    // Thumbnail of a word or flip clock set as 16 bit BMP (RGB565, 100 x 100)
+    // Sendet 100 x 100 Pixel (RGB565) als 16-Bit-BMP
+    // Sends 100 x 100 pixels (RGB565) as 16 bit BMP
 
-    static void sendWordThumbBmp(const String& query) {
+    static void sendThumbPixels(const uint16_t* pixels) {
         constexpr int N = 100;
         constexpr uint32_t DATA = N * N * 2;
-        uint16_t* pixels = (uint16_t*)preferPsramMalloc(DATA);
-        if (!pixels || !altClockThumb(query, N, pixels)) {
-            free(pixels);
-            webserver.send(500, "text/plain", "Failed to generate preview (out of memory?)");
-            return;
-        }
         uint8_t header[66] = {};
         header[0] = 'B'; header[1] = 'M';
         *(uint32_t*)&header[2] = 66 + DATA;
@@ -75,9 +69,24 @@
         *(uint32_t*)&header[58] = 0x07E0;
         *(uint32_t*)&header[62] = 0x001F;
         webserver.setContentLength(66 + DATA);
+        sendPreviewCacheHeader();
         webserver.send(200, "image/bmp", "");
         webserver.sendContent((const char*)header, sizeof(header));
         webserver.sendContent((const char*)pixels, DATA);
+    }
+
+    // Miniatur eines Wortuhr- oder Flip-Uhr-Sets als 16-Bit-BMP (RGB565, 100 x 100)
+    // Thumbnail of a word or flip clock set as 16 bit BMP (RGB565, 100 x 100)
+
+    static void sendWordThumbBmp(const String& query) {
+        constexpr int N = 100;
+        uint16_t* pixels = (uint16_t*)preferPsramMalloc(N * N * 2);
+        if (!pixels || !altClockThumb(query, N, pixels)) {
+            free(pixels);
+            webserver.send(500, "text/plain", "Failed to generate preview (out of memory?)");
+            return;
+        }
+        sendThumbPixels(pixels);
         free(pixels);
     }
 #endif
@@ -528,7 +537,8 @@
         if (!LittleFS.exists(path) || isProtectedFile(path)) return false;
         LittleFS.remove(path);
 #if BOARD_WAVESHARE_S3_LCD4
-        if (path == WORD_BG_PATH) wordClockImageChanged();
+        const String bareName = path.startsWith("/") ? path.substring(1) : path;
+        if (isWordBgFile(bareName)) wordClockImageRemoved(bareName);
 #endif
 
         // Falls ein Zifferblatt oder Teil eines Zeigersatzes geloescht
@@ -923,6 +933,39 @@
     // Einfache Hinweisseite (Erfolg/Fehler/Status) im Dark-Theme.
     // Simple message page (success/error/status) in dark theme.
 
+    // Versionskennung der Set-Vorschauen: aendert sich mit dem Set, jeder Datei der Uhr, der Firmware, Sprache und
+    // Datum (Datumsfenster im Bild). Damit behaelt der Browser die Bilder, bis sich eines davon aendert.
+
+    // Version tag of the preset previews: changes with the preset, any file of the clock, firmware, language and
+    // date (date window in the picture). So the browser keeps the images until one of these changes.
+
+    static uint32_t fnv1a(uint32_t hash, const String& text) {
+        for (size_t i = 0; i < text.length(); i++) hash = (hash ^ (uint8_t)text[i]) * 16777619u;
+        return hash;
+    }
+
+    static uint32_t previewBaseVersion() {
+        time_t now = time(nullptr);
+        struct tm day;
+        localtime_r(&now, &day);
+        uint32_t hash = fnv1a(fnv1a(2166136261u, String(version)), String(day.tm_year * 1000 + day.tm_yday));
+        hash = fnv1a(hash, currentLanguage); // Wochentag im Datumsfenster / weekday in the date window
+        for (const FsEntry& e : LittleFS.rootEntries()) {
+            if (e.dir || e.name.endsWith(".log") || e.name.startsWith("presets.")) continue;
+            hash = fnv1a(hash, e.name + ":" + String((uint32_t)e.size) + ":" + String((uint32_t)e.modified));
+        }
+        return hash;
+    }
+
+    // Meldung, wenn sich die Uhren Sets nicht speichern lassen
+    // Message if the presets cannot be saved
+
+    static void sendPresetSaveError() {
+        webserver.send(200, "text/html", simpleMessagePage(translate("Preset"),
+            "<h2 style='color:red;'>" + translate("The preset could not be saved - is the storage full?") + "</h2>"
+            "<a href='/presets'><button type='button'>" + translate("Back") + "</button></a>"));
+    }
+
     String simpleMessagePage(String heading, String bodyHtml, String extraHead) {
         String html = generateHtmlHeader(extraHead);
         html += "<div class='card' style='max-width:480px;'>";
@@ -988,7 +1031,11 @@
             // "DCF77" deliberately untranslated (a protocol name, as in generateTopBar()).
 
             {"/dcf77", "DCF77", ""},
+#if HAS_OTA
+            {"/backup", translate("Backup&nbsp;/&nbsp;Update"), ""}, // die Seite spielt auch Firmware ein / the page installs firmware too
+#else
             {"/backup", translate("Backup"), ""},
+#endif
             {"/mqtt", "MQTT", ""},
             {"/factoryReset", translate("Factory&nbsp;Reset"), ""}
         };
@@ -2076,7 +2123,7 @@
             if (modeHasArg("wordStyle")) wordClockStyle = modeArg("wordStyle").toInt() == 1 ? 1 : 0;
             if (modeHasArg("wordColor")) wordClockColor = strtoul(modeArg("wordColor").c_str(), NULL, 16) & 0xFFFFFF;
             if (modeHasArg("wordBg")) wordClockBg = strtoul(modeArg("wordBg").c_str(), NULL, 16) & 0xFFFFFF;
-            if (modeHasArg("wordImage")) wordClockUseImage = on(modeArg("wordImage"));
+            if (modeHasArg("wordImage")) wordClockImage = wordClockImageFromParam(modeArg("wordImage"));
             if (modeHasArg("wordExact")) wordClockExact = on(modeArg("wordExact"));
             if (modeHasArg("wordSeconds")) wordClockSeconds = on(modeArg("wordSeconds"));
             if (modeHasArg("wordDim")) wordClockDim = (uint8_t)constrain(modeArg("wordDim").toInt(), 0L, (long)WORD_DIM_MAX);
@@ -2603,7 +2650,7 @@
             chunk += "<li><b>wordSeconds</b>: " + String(wordClockSeconds ? "true" : "false") + "</li>";
             chunk += "<li><b>wordFont</b>: " + String(wordClockFontName(wordClockFont)) + "</li>";
             chunk += "<li><b>wordColor</b>: " + rgb(wordClockColor) + "</li>";
-            chunk += "<li><b>wordBackground</b>: " + (wordClockUseImage && LittleFS.exists(WORD_BG_PATH) ? String(WORD_BG_PATH) : rgb(wordClockBg)) + "</li>";
+            chunk += "<li><b>wordBackground</b>: " + (!wordClockImage.isEmpty() && LittleFS.exists("/" + wordClockImage) ? "/" + wordClockImage : rgb(wordClockBg)) + "</li>";
             chunk += "<li><b>wordDim</b>: " + String(wordClockDim) + " %</li>";
             chunk += "<li><b>wordFade</b>: " + String(wordClockFade) + " ms</li>";
         }
@@ -2828,10 +2875,14 @@
 
         webserver.on("/api/createPreset", HTTP_POST, []() {
             String customName = webserver.hasArg("name") ? webserver.arg("name") : "";
-            bool created = createPresetFromPreferences(customName); // Erstellt ein neues Preset, falls noch ein Slot frei ist
-                                                                    // creates a new preset if a slot is still free
+            PresetResult result = createPresetFromPreferences(customName); // Erstellt ein neues Preset, falls noch ein Slot frei ist
+                                                                           // creates a new preset if a slot is still free
 
-            if (!created) {
+            if (result == PRESET_WRITE_FAILED) {
+                sendPresetSaveError();
+                return;
+            }
+            if (result == PRESET_FULL) {
                 String html = beginPage();
                 html += "<h2 style='color:red;'>" + translate("Maximum number of presets reached - delete an existing preset first") + "</h2>";
                 html += "<a href='/presets'><button type='button'>" + translate("Back") + "</button></a>";
@@ -2881,6 +2932,7 @@
 
             String chunk = beginPage();
             chunk.reserve(1024);
+            const uint32_t previewVersion = previewBaseVersion();
             chunk += generateFlashMessage();
             chunk += "<h2>" + translate("Manage Presets") + "</h2>";
 
@@ -2962,7 +3014,7 @@
                     String safePresetNameText = escapeHtmlText(presets[i].name);
                     const bool presetActive = presetMatchesActive(presets[i]);
                     chunk += String("<div data-pc='1' style='text-align:center;border:") + (presetActive ? "2px solid var(--accent)" : "1px solid #ccc") + ";border-radius:6px;padding:8px;width:220px;'>";
-                    chunk += "<a href='" + displayUrl + "' onclick='return pickPreset(this)'><img class='pv' data-src='/presetpreview?index=" + String(i) + "' style='width:90px;height:auto;'></a>";
+                    chunk += "<a href='" + displayUrl + "' onclick='return pickPreset(this)'><img class='pv' data-src='/presetpreview?index=" + String(i) + "&v=" + String(fnv1a(previewVersion, presets[i].url.substring(presets[i].url.indexOf('?') + 1)), HEX) + "' style='width:90px;height:auto;'></a>";
                     chunk += "<br><a href='" + displayUrl + "' onclick='return pickPreset(this)'>" + safePresetNameText + "</a>";
                     String presetName = presets[i].name;
                     presetName.replace(" ", "_"); // Ersetze Leerzeichen durch Unterstriche
@@ -3680,10 +3732,12 @@
                 return;
             }
             if (webserver.hasArg("removeImage")) {
-                LittleFS.remove(WORD_BG_PATH);
-                wordClockUseImage = false;
-                wordClockImageChanged();
-                saveWordClockSettings();
+                String file = webserver.arg("removeImage");
+                if (file == "1") file = "wordbg.bmp"; // so hiess der Wert, als es nur ein Bild gab / the value when there was only one picture
+                if (isWordBgFile(file)) {
+                    LittleFS.remove("/" + file);
+                    wordClockImageRemoved(file);
+                }
                 redirectTo("/?tab=wortuhr&msg=Settings%20saved");
                 return;
             }
@@ -3698,11 +3752,26 @@
             if (webserver.hasArg("wordFade")) wordClockFade = (uint16_t)constrain(webserver.arg("wordFade").toInt(), 0L, (long)WORD_FADE_MAX);
             wordClockColor = color("wordColor", wordClockColor);
             wordClockBg = color("wordBg", wordClockBg);
-            wordClockUseImage = webserver.hasArg("wordImage");
+            const String chosenImage = webserver.arg("wordImage");
+            wordClockImage = isWordBgFile(chosenImage) && LittleFS.exists("/" + chosenImage) ? chosenImage : String("");
             if (webserver.hasArg("wordExact")) wordClockExact = webserver.arg("wordExact").toInt() == 1;
             wordClockSeconds = webserver.hasArg("wordSeconds");
             saveWordClockSettings();
             redirectTo("/?tab=wortuhr&msg=Settings%20saved");
+            });
+
+        // Miniatur eines Hintergrundbilds (Parameter f); die Adresse traegt die Dateiversion (&v=), der Browser behaelt sie
+        // Thumbnail of a background picture (parameter f); the address carries the file version (&v=), the browser keeps it
+
+        webserver.on("/wordbgthumb", HTTP_GET, []() {
+            uint16_t* pixels = (uint16_t*)preferPsramMalloc(100 * 100 * 2);
+            if (!pixels || !wordClockImageThumb(webserver.arg("f"), 100, pixels)) {
+                free(pixels);
+                webserver.send(404, "text/plain", "no picture");
+                return;
+            }
+            sendThumbPixels(pixels);
+            free(pixels);
             });
 #endif
 
@@ -6624,7 +6693,6 @@
                 char fgHex[8], bgHex[8];
                 snprintf(fgHex, sizeof(fgHex), "#%06lX", (unsigned long)wordClockColor);
                 snprintf(bgHex, sizeof(bgHex), "#%06lX", (unsigned long)wordClockBg);
-                const bool hasImage = LittleFS.exists(WORD_BG_PATH);
                 const String colorStyle = "style='width:80px;height:2.6rem;padding:2px;vertical-align:middle;'";
 
                 chunk += checkboxRow("wordClock", wordClockEnabled, translate("Word clock"), translate("Shows the time in words instead of the clock face. Clock sets switch between both"));
@@ -6661,27 +6729,44 @@
                 chunk += " <input type='color' id='wordBg' name='wordBg' value='" + String(bgHex) + "' " + colorStyle + "></div>";
                 chunk += "<hr>";
 
-                if (hasImage) {
-                    chunk += checkboxRow("wordImage", wordClockUseImage, translate("Picture as background"), translate("Shows the uploaded picture instead of the background colour"));
+                // Hintergrundbild waehlen: keins oder eins der hochgeladenen, jedes mit Miniatur, Name und Datum
+                // Choose the background picture: none or one of the uploaded ones, each with thumbnail, name and date
+
+                chunk += "<div>" + translate("Background picture") + " " + infoTip(translate("Picture behind the letters; every clock set remembers its own. Pictures are cropped to a square and scaled to 480 x 480 in the browser")) + "</div>";
+                chunk += "<label style='display:flex;align-items:center;gap:10px;margin:6px 0;'><input type='radio' name='wordImage' value=''" + String(wordClockImage.isEmpty() ? " checked" : "") + "> " + translate("No picture (background colour)") + "</label>";
+                const std::vector<String> images = wordClockImageFiles();
+                for (const String& file : images) {
+                    String shownDate;
+                    {
+                        File bg = LittleFS.open("/" + file, "r");
+                        const time_t written = bg ? bg.getLastWrite() : 0;
+                        if (bg) bg.close();
+                        struct tm when;
+                        localtime_r(&written, &when);
+                        if (when.tm_year >= 124) { // ohne Uhrzeit beim Hochladen steht 1970 da / without a time at upload it says 1970
+                            char text[20];
+                            strftime(text, sizeof(text), currentLanguage == "de" ? "%d.%m.%Y %H:%M" : "%Y-%m-%d %H:%M", &when);
+                            shownDate = text;
+                        }
+                    }
+                    const String label = file == "wordbg.bmp" ? String("wordbg") : file.substring(7, file.length() - 4);
+                    chunk += "<div style='display:flex;align-items:center;gap:10px;margin:6px 0;'>";
+                    chunk += "<label style='display:flex;align-items:center;gap:10px;flex:1;'><input type='radio' name='wordImage' value='" + file + "'" + (wordClockImage == file ? " checked" : "") + ">";
+                    chunk += "<img src='/wordbgthumb?f=" + file + "&v=" + fileVersion("/" + file) + "' width='64' height='64' style='border:1px solid #444;border-radius:4px;'>";
+                    chunk += "<span><b>" + escapeHtmlText(label) + "</b>" + (shownDate.isEmpty() ? String("") : "<br><small>" + translate("uploaded on") + " " + shownDate + "</small>") + "</span></label>";
+                    chunk += "<button type='button' style='max-width:140px;' onclick=\"if(confirm('" + translate("Remove picture") + "?'))fetch('/applywordclock',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'removeImage=" + file + "'}).then(function(){location.href='/?tab=wortuhr&msg=Settings%20saved';})\">" + translate("Remove picture") + "</button></div>";
                 }
-                else {
-                    chunk += "<div>" + translate("No picture uploaded yet") + "</div>";
-                }
-                chunk += "<div>" + translate("Background picture") + " " + infoTip(translate("The picture is cropped to a square and scaled to 480 x 480 in the browser, stored right away and shown as background"));
-                chunk += "<br><input type='file' id='wordImgFile' accept='image/*'></div>";
+                if (images.empty()) chunk += "<div>" + translate("No picture uploaded yet") + "</div>";
+                chunk += "<div>" + translate("Add picture") + "<br><input type='file' id='wordImgFile' accept='image/*'></div>";
                 chunk += "<div id='wordImgBusy' style='display:none;'>" + translate("Uploading picture") + " ..</div>";
                 chunk += "<div id='wordImgFail' style='display:none;color:var(--bad);'>" + translate("Upload failed") + "</div>";
             }
             chunk += "</div>";
             chunk += "<div style='text-align:center;margin-top:15px;'><button type='submit'>" + translate("Save") + "</button></div>";
             chunk += "</form>";
-            if (LittleFS.exists(WORD_BG_PATH)) {
-                chunk += "<form action='/applywordclock' method='POST' style='text-align:center;'>";
-                chunk += "<button type='submit' name='removeImage' value='1' style='max-width:300px;'>" + translate("Remove picture") + "</button></form>";
-            }
 
-            // Bild im Browser auf 480x480 bringen (Mitte, 24-Bit-BMP) und als wordbg.bmp hochladen
-            // Bring the picture to 480x480 in the browser (centre, 24-bit BMP) and upload it as wordbg.bmp
+            // Bild im Browser auf 480x480 bringen (Mitte, 24-Bit-BMP) und als wordbg_<Name>.bmp hochladen
+            // Bring the picture to 480x480 in the browser (centre, 24-bit BMP) and upload it as wordbg_<name>.bmp
 
             chunk += "<script>(function(){var f=document.getElementById('wordImgFile');";
             chunk += "function show(id,on){document.getElementById(id).style.display=on?'':'none';}";
@@ -6694,7 +6779,8 @@
             chunk += "b[0]=66;b[1]=77;v.setUint32(2,b.length,true);v.setUint32(10,54,true);v.setUint32(14,40,true);v.setInt32(18,N,true);";
             chunk += "v.setInt32(22,N,true);v.setUint16(26,1,true);v.setUint16(28,24,true);v.setUint32(34,row*N,true);";
             chunk += "for(var y=0;y<N;y++)for(var i=0;i<N;i++){var s=((N-1-y)*N+i)*4,o=54+y*row+i*3;b[o]=d[s+2];b[o+1]=d[s+1];b[o+2]=d[s];}";
-            chunk += "var fd=new FormData();fd.append('upload',new Blob([b]),'wordbg.bmp');";
+            chunk += "var nm=file.name.replace(/\\.[^.]*$/,'').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,30)||'bild';if(/^(true|false|0|1)$/i.test(nm))nm='bild_'+nm;";
+            chunk += "var fd=new FormData();fd.append('upload',new Blob([b]),'wordbg_'+nm+'.bmp');";
             chunk += "fetch('/upload',{method:'POST',body:fd,redirect:'manual'}).then(function(r){if(!(r.ok||r.type==='opaqueredirect'))throw 0;";
             chunk += "location.href='/?tab=wortuhr&msg=Settings%20saved';}).catch(fail);};";
             chunk += "img.src=URL.createObjectURL(file);});})();</script>";
@@ -7756,7 +7842,11 @@
                 if (idx >= 0 && idx < MAX_PRESETS) {
                     presets[idx].name = "";
                     presets[idx].url = "";
-                    savePresets();
+                    if (!savePresets()) {
+                        loadPresets();
+                        sendPresetSaveError();
+                        return;
+                    }
                 }
             }
             redirectTo("/presets?msg=Preset%20deleted");
@@ -7816,7 +7906,11 @@
                 }
 
                 presets[idx].name = newName;
-                savePresets();
+                if (!savePresets()) {
+                    loadPresets();
+                    sendPresetSaveError();
+                    return;
+                }
 
                 redirectTo("/presets?msg=Preset%20renamed");
             }
@@ -8866,7 +8960,11 @@
         webserver.on("/backup", HTTP_GET, []() {
             String html = beginPage();
             html += generateFlashMessage();
+#if HAS_OTA
+            html += "<h2>" + translate("Backup&nbsp;/&nbsp;Update") + "</h2>";
+#else
             html += "<h2>" + translate("Backup") + "</h2>";
+#endif
             if (!isPrivateNetworkIp(webserver.client().remoteIP())) {
                 html += "<p>" + translate("This action is only available when accessing the clock from a private network") + ".</p></body></html>";
                 webserver.send(200, "text/html", html);
@@ -9366,7 +9464,7 @@
         if (!lower.endsWith(".bmp")) return "/" + name;
         name = name.substring(0, name.length() - 4) + ".bmp";
 #if BOARD_WAVESHARE_S3_LCD4
-        const bool wordBg = name == "wordbg.bmp"; // Hintergrundbild der Wortuhr behaelt seinen Namen / the word clock background keeps its name
+        const bool wordBg = isWordBgFile(name); // Hintergrundbilder der Wortuhr behalten ihren Namen / the word clock background pictures keep their name
 #else
         const bool wordBg = false;
 #endif
@@ -9471,7 +9569,7 @@
                                uploadFilePath.endsWith(".woff") || uploadFilePath.endsWith(".woff2"));
             bool isStripVlw = uploadFilePath.startsWith("/stripfont_") && uploadFilePath.endsWith(".vlw");
 #if BOARD_WAVESHARE_S3_LCD4
-            const bool isWordBg = uploadFilePath == WORD_BG_PATH; // Hintergrundbild der Wortuhr / word clock background picture
+            const bool isWordBg = isWordBgFile(uploadFilePath.substring(1)); // Hintergrundbild der Wortuhr / word clock background picture
 #else
             const bool isWordBg = false;
 #endif
@@ -9550,13 +9648,14 @@
                       //  bool isHand = uploadFilePath.indexOf("hour") > 0 || uploadFilePath.indexOf("minute") > 0 || uploadFilePath.indexOf("second") > 0;
 
 #if BOARD_WAVESHARE_S3_LCD4
-                        if (uploadFilePath == WORD_BG_PATH) {
-                            if (!scaleAndSaveBmp(WORD_BG_PATH, WORD_BG_PATH, 480, 480)) {
-                                LittleFS.remove(WORD_BG_PATH);
+                        if (isWordBgFile(uploadFilePath.substring(1))) {
+                            if (!scaleAndSaveBmp(uploadFilePath.c_str(), uploadFilePath.c_str(), 480, 480)) {
+                                LittleFS.remove(uploadFilePath);
+                                wordClockImageRemoved(uploadFilePath.substring(1)); // war es das gewaehlte Bild, gilt wieder die Farbe / if it was the chosen picture, the colour applies again
                                 uploadSuccess = false;
                             }
                             else {
-                                wordClockUseImage = true; // hochgeladen = anzeigen / uploaded = show it
+                                wordClockImage = uploadFilePath.substring(1); // hochgeladen = anzeigen / uploaded = show it
                                 saveWordClockSettings();
                             }
                             wordClockImageChanged();

@@ -2,6 +2,20 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-15
+
+### Hinzugefügt
+- ESP32-S3-Touch-LCD-4, Tab „Wortuhr“: Es lassen sich mehrere Hintergrundbilder hochladen (`wordbg_<Name>.bmp`, Name aus dem Dateinamen); die Einstellungen zeigen sie mit Miniatur, Name und Datum und lassen eins wählen oder einzeln entfernen. Jedes Wortuhr-Set merkt sich sein Bild (Parameter `wordImage`: `false`, `true` für `wordbg.bmp` oder der Name). Vorhandene Sets und Sicherungen funktionieren weiter.
+
+## 2026-12-14
+
+### Geändert
+- ESP32-S3 und ESP32-S3-Touch-LCD-4: Der Tab „Sicherung“ heißt jetzt „Sicherung / Update“, dort liegt auch das Firmware-Update.
+- Uhren Sets: Der Browser behält die Vorschaubilder, bis sich ein Set, eine Datei der Uhr, die Firmware oder das Datum ändert; die Seite ist beim nächsten Besuch sofort vollständig.
+
+### Behoben
+- Uhren Sets gingen beim Neustart verloren, wenn der Einstellungsspeicher (20 KB) voll war: die Weboberfläche meldete „Preset erstellt“, gespeichert war nur der Name. Die Sets liegen jetzt als Datei `presets.csv` (Trennzeichen `;`, URLs ohne IP-Adresse) im Dateisystem der Uhr. Vorhandene Sets werden beim ersten Start übernommen und im Einstellungsspeicher gelöscht. Scheitert das Speichern, erscheint eine Meldung. Eine ältere Firmware findet die Datei nicht: vor einem Wechsel zurück eine Sicherung anlegen und danach wiederherstellen.
+
 ## 2026-12-01
 
 ### Hinzugefügt

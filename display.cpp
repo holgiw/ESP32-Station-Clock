@@ -1601,6 +1601,7 @@
 
     bool isProtectedFile(const String& path) {
         String name = path.startsWith("/") ? path.substring(1) : path;
+        if (name == (PRESETS_PATH + 1)) return true; // die Uhren Sets / the presets
         if (name.startsWith("face_")) {
             for (const auto& f : STARTER_FACES) {
                 if (name == String(f.path + 1)) return true;
@@ -7275,7 +7276,7 @@
                                                                    // strip graphic of a clock face (ILI9341)
         bool storeAsRle = isFaceTarget || isHandTarget || isStripTarget;
 #if BOARD_WAVESHARE_S3_LCD4
-        if (targetPathStr == WORD_BG_PATH) storeAsRle = true;
+        if (isWordBgFile(targetPathStr.substring(1))) storeAsRle = true;
 #endif
 
         // Bildpuffer ist quadratisch, runde Displays (GC9A01/GC9D01) zeigen
@@ -8178,6 +8179,14 @@
     // hands (demo time 10:10:30), and center hub in the given color/size.
     // Sends it as a standard BMP to the current web request; false = nothing sent (no memory).
 
+    // Set-Vorschauen mit Versionskennung "&v=..." darf der Browser behalten (siehe previewBaseVersion())
+    // Preset previews with a version tag "&v=..." may be cached by the browser (see previewBaseVersion())
+
+    void sendPreviewCacheHeader() {
+        const String uri = webserver.uri();
+        if ((uri == "/presetpreview" || uri == "/wordbgthumb") && webserver.hasArg("v")) webserver.sendHeader("Cache-Control", "public, max-age=31536000, immutable");
+    }
+
     bool sendPresetPreviewBmp(const String& faceFile, const String& handSetName,
         uint16_t hubColorRgb565, uint8_t hubSize, bool showSecond, const String& presetUrl) {
 
@@ -8345,6 +8354,7 @@
         *(uint32_t*)&header[62] = 0x001F;
 
         webserver.setContentLength(fileSize);
+        sendPreviewCacheHeader();
         webserver.send(200, "image/bmp", "");
         webserver.sendContent((const char*)header, sizeof(header));
 

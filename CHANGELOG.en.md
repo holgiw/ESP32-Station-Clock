@@ -2,6 +2,20 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-15
+
+### Added
+- ESP32-S3-Touch-LCD-4, "Word clock" tab: several background pictures can be uploaded (`wordbg_<name>.bmp`, name from the file name); the settings show them with thumbnail, name and date and let you choose one or remove them one by one. Every word clock set remembers its picture (parameter `wordImage`: `false`, `true` for `wordbg.bmp`, or the name). Existing sets and backups keep working.
+
+## 2026-12-14
+
+### Changed
+- ESP32-S3 and ESP32-S3-Touch-LCD-4: the "Backup" tab is now called "Backup / Update", the firmware update is there as well.
+- Presets: the browser keeps the preview images until a preset, a file on the clock, the firmware or the date changes; the page is complete at once on the next visit.
+
+### Fixed
+- Presets were lost on restart when the settings memory (20 KB) was full: the web interface reported "Preset created" although only the name had been stored. Presets are now kept in the file `presets.csv` (separator `;`, URLs without IP address) in the clock's file system. Existing presets are taken over at the first start and removed from the settings memory. A message appears if saving fails. An older firmware does not read the file: before going back, create a backup and restore it afterwards.
+
 ## 2026-12-01
 
 ### Added

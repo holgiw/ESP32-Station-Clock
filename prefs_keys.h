@@ -54,6 +54,7 @@
     constexpr const char* PK_WORD_COLOR        = "wordColor";
     constexpr const char* PK_WORD_BG           = "wordBg";
     constexpr const char* PK_WORD_IMAGE        = "wordImage";
+    constexpr const char* PK_WORD_IMAGE_FILE   = "wordImgFile"; // Dateiname des Hintergrundbilds, leer = keins / file name of the background picture, empty = none
     constexpr const char* PK_WORD_DIM          = "wordDim";
     constexpr const char* PK_WORD_FONT         = "wordFont";
     constexpr const char* PK_WORD_FADE         = "wordFade";
