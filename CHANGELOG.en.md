@@ -2,6 +2,11 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-23
+
+### Changed
+- LovyanGFX 1.3.2 (before: 1.3.1); all targets were rebuilt with it.
+
 ## 2026-12-15
 
 ### Added

@@ -29,7 +29,7 @@ Pull Requests deshalb fokussiert und möglichst klein, dann lassen sie sich viel
   stehen in `DISPLAY_GEOMETRY` (`config.h`); `CLOCK_WIDTH`, `HAND_WIDTH` usw. lesen den aktiven Typ zur Laufzeit,
   deshalb nie in Array-Größen, `static_assert` oder `#if` verwenden. `TFT_WIDTH`/`TFT_HEIGHT` sind die Panelgröße, die
   nur beim ILI9341 größer als die Uhr ist (`drawInfoStrips()` in `display.cpp`).
-- Grafikbibliothek: **LovyanGFX** (getestet mit 1.3.1; SPI-DMA auf dem ESP32-S2 erst ab dieser Version), unverändert
+- Grafikbibliothek: **LovyanGFX** (getestet mit 1.3.2; SPI-DMA auf dem ESP32-S2 erst ab 1.3.1), unverändert
   installiert (Bibliotheksverwalter oder GitHub) – Bus, Panel und Init-Sequenz stehen in `lgfx_config.h`.
 - Weitere Bibliotheken aus dem Bibliotheksverwalter: **RTClib** 2.1.4 (Adafruit) mit ihrer Abhängigkeit **Adafruit
   BusIO** 1.17.4. Alles andere (WiFi, WebServer, LittleFS, Preferences, DNSServer, ESPmDNS, Wire) gehört zum Core.

@@ -29,7 +29,7 @@ that makes them much easier to review and merge.
   `HAND_WIDTH` etc. read the active type at runtime, so never use them in array
   sizes, `static_assert` or `#if`. `TFT_WIDTH`/`TFT_HEIGHT` are the panel size, which is only larger
   than the clock on the ILI9341 (`drawInfoStrips()` in `display.cpp`).
-- Graphics library: **LovyanGFX** (tested with 1.3.1; SPI DMA on the ESP32-S2 only from this version on), installed
+- Graphics library: **LovyanGFX** (tested with 1.3.2; SPI DMA on the ESP32-S2 only from 1.3.1 on), installed
   unchanged (Library Manager or GitHub) - bus, panel and init sequence live in `lgfx_config.h`
 - Other libraries from the Library Manager: **RTClib** 2.1.4 (Adafruit) with its dependency **Adafruit BusIO**
   1.17.4. Everything else (WiFi, WebServer, LittleFS, Preferences, DNSServer, ESPmDNS, Wire) is part of the core.
