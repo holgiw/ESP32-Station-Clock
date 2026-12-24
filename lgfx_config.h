@@ -913,6 +913,31 @@ public:
     // the displayed buffer there. Main loop only.
 
 struct Panel_UhrRGB : public lgfx::Panel_RGB {
+
+    // Liste der gesendeten Rechtecke: Bei vielen verstreuten kleinen (Schnee) gleicht lcd4WriteBegin() nur diese ab
+    // statt des umschliessenden Rechtecks. Gilt nur, wenn jedes Bild seit dem letzten Abgleich gemeldet wurde.
+
+    // List of the sent rectangles: with many scattered small ones (snow) lcd4WriteBegin() equalises only these instead
+    // of the enclosing rectangle. Valid only if every frame since the last equalising was declared.
+
+    static constexpr int LCD4_LIST_MAX = 256;
+    Lcd4Rect lcd4List[LCD4_LIST_MAX];
+    int lcd4ListCount = 0;
+    bool lcd4ListValid = false, lcd4Declared = false;
+
+    void lcd4DeclareRect(int x, int y, int w, int h) { // nach dem Schreiben, vor endWrite() / after writing, before endWrite()
+        lcd4Declared = true;
+        if (_internal_rotation != 0 || lcd4ListCount >= LCD4_LIST_MAX) { lcd4ListValid = false; return; }
+        Lcd4Rect& r = lcd4List[lcd4ListCount++];
+        r.l = x; r.t = y; r.r = x + w - 1; r.b = y + h - 1;
+    }
+    void lcd4CopyBack(const Lcd4Rect& d) { // angezeigten Speicher in den Schreibspeicher / displayed buffer into the write buffer
+        if (d.r < d.l || d.b < d.t) return;
+        const int l = max((int)d.l, 0), r = min((int)d.r, 479);
+        for (int y = max((int)d.t, 0); y <= min((int)d.b, 479); y++) {
+            memcpy(lcd4DrawFb + (size_t)y * 960 + (size_t)l * 2, lcd4Fb + (size_t)y * 960 + (size_t)l * 2, (size_t)(r - l + 1) * 2);
+        }
+    }
     void lcd4SetLines(uint8_t* fb) {
         if (!_lines_buffer) return;
         const size_t stride = (size_t)(((_cfg.panel_width + 3) & ~3) * _write_bits >> 3);
@@ -927,12 +952,12 @@ struct Panel_UhrRGB : public lgfx::Panel_RGB {
             d = lcd4SwapDirty;
             portEXIT_CRITICAL(&lcd4Mux);
             lcd4SetLines(lcd4DrawFb);
-            if (d.r >= d.l && d.b >= d.t) {
-                const int l = max((int)d.l, 0), r = min((int)d.r, 479);
-                for (int y = max((int)d.t, 0); y <= min((int)d.b, 479); y++) {
-                    memcpy(lcd4DrawFb + (size_t)y * 960 + (size_t)l * 2, lcd4Fb + (size_t)y * 960 + (size_t)l * 2, (size_t)(r - l + 1) * 2);
-                }
+            if (lcd4ListValid && lcd4ListCount > 0) {
+                for (int i = 0; i < lcd4ListCount; i++) lcd4CopyBack(lcd4List[i]);
             }
+            else lcd4CopyBack(d);
+            lcd4ListCount = 0;
+            lcd4ListValid = true;
             lcd4Swapped.store(false);
         }
     }
@@ -951,6 +976,8 @@ struct Panel_UhrRGB : public lgfx::Panel_RGB {
             portEXIT_CRITICAL(&lcd4Mux);
         }
         lgfx::Panel_RGB::display(x, y, w, h);
+        if (!lcd4Declared) lcd4ListValid = false;
+        lcd4Declared = false;
         lcd4PresentPending.store(true);
         lcd4Open.store(false);
     }
@@ -968,6 +995,7 @@ class UhrLGFX : public lgfx::LGFX_Device {
     Bus_EspLcdRGB _bus_rgb;
 
 public:
+    void lcd4DeclareRect(int x, int y, int w, int h) { _panel_rgb.lcd4DeclareRect(x, y, w, h); }
     UhrLGFX() {
         {
             auto cfg = _panel_rgb.config();

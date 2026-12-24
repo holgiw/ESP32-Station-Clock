@@ -117,6 +117,8 @@
 
     constexpr const char* PK_SHOW_SECOND_HAND  = "showSecondHand";
     constexpr const char* PK_SMOOTH_MINUTE     = "smoothMinute";
+    constexpr const char* PK_XMAS_OFF          = "xmasOff";
+    constexpr const char* PK_FIREWORKS_OFF     = "fireworksOff";
     constexpr const char* PK_CENTER_COLOR      = "centerColor";
     constexpr const char* PK_CENTER_SIZE       = "centerSize";
 

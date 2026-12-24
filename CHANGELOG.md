@@ -2,6 +2,12 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-24
+
+### Hinzugefügt
+- ESP32-S3 und ESP32-S3-Touch-LCD-4: „Schnee und Rentierschlitten“ (Tab „Zifferblatt“, API `xmas`): Schnee fällt über das Zifferblatt, etwa einmal je Minute fliegt ein Rentierschlitten in wechselnder Höhe darüber, mal von rechts, mal von links. Läuft an den Adventssonntagen und vom 24. bis 26. Dezember von selbst, von Hand eingeschaltet 1 Stunde.
+- ESP32-S3 und ESP32-S3-Touch-LCD-4: „Silvesterfeuerwerk“ (Tab „Zifferblatt“, API `fireworks`): Raketen steigen auf und platzen in farbige Funken. Läuft von selbst am 31. Dezember ab 15 Uhr alle 2 bis 3 Minuten, von 0:00 bis 0:15 Uhr ohne Pause, dann bis 2 Uhr wieder alle 2 bis 3 Minuten; von Hand eingeschaltet 1 Stunde, etwa einmal je Minute.
+
 ## 2026-12-23
 
 ### Geändert

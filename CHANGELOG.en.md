@@ -2,6 +2,12 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-24
+
+### Added
+- ESP32-S3 and ESP32-S3-Touch-LCD-4: “Snow and reindeer sleigh” (clock face tab, API `xmas`): snow falls over the clock face, about once a minute a reindeer sleigh flies across it at a changing height, from the right or from the left. Runs by itself on Advent Sundays and from 24 to 26 December, switched on by hand for 1 hour.
+- ESP32-S3 and ESP32-S3-Touch-LCD-4: “New Year's Eve fireworks” (clock face tab, API `fireworks`): rockets rise and burst into coloured sparks. Run by themselves on 31 December from 3 pm every 2 to 3 minutes, from 0:00 to 0:15 without a break, then every 2 to 3 minutes until 2 am; switched on by hand for 1 hour, about once a minute.
+
 ## 2026-12-23
 
 ### Changed

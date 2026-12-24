@@ -838,6 +838,9 @@ void setup() {
 
         stationMode = preferences.getBool(PK_STATION_MODE, true);
         smoothMinute = preferences.getBool(PK_SMOOTH_MINUTE, false);
+#if HAS_XMAS
+        xmasLoad();
+#endif
 
         // Fallback bewusst stationMode: vor der Trennung von stationMode und smoothSecond gab es schwingend
         // nur mit stationMode - Uhren ohne gespeichertes smoothSecond behalten so ihr bisheriges Aussehen.

@@ -2182,6 +2182,11 @@
             preferences.putBool(PK_SHOW_SECOND_HAND, showSecondHand);
         }
 
+#if HAS_XMAS
+        if (modeHasArg("xmas")) xmasSet(modeArg("xmas") == "1" || modeArg("xmas").equalsIgnoreCase("true"));
+        if (modeHasArg("fireworks")) fireworksSet(modeArg("fireworks") == "1" || modeArg("fireworks").equalsIgnoreCase("true"));
+#endif
+
         if (modeHasArg("smoothMinute")) {
             String smoothMinuteArg = modeArg("smoothMinute");
             smoothMinute = (smoothMinuteArg == "1" || smoothMinuteArg.equalsIgnoreCase("true")); // Konvertiere zu bool
@@ -3864,6 +3869,10 @@
             showSecondHand = webserver.hasArg("showSecondHand");
             smoothMinute = webserver.hasArg("smoothMinute");
             smoothSecond = webserver.hasArg("smoothSecond");
+#if HAS_XMAS
+            xmasSet(webserver.hasArg("xmas"));
+            fireworksSet(webserver.hasArg("fireworks"));
+#endif
 
             // Ohne Sekundenzeiger haben Bahnhofsmodus und sanfter Sekundenzeiger keine Bedeutung - aus, wie im Formular
             // Without a second hand, station mode and smooth second hand have no meaning - off, as in the form
@@ -6633,6 +6642,11 @@
             // Default false - otherwise the checkbox would falsely show "enabled" after a factory reset.
 
             chunk += checkboxRow("smoothMinute", preferences.getBool(PK_SMOOTH_MINUTE, false), translate("Smooth Minute Hand"), translate("The minute hand moves smoothly instead of jumping in 1-minute steps"));
+#if HAS_XMAS
+            xmasUpdate();
+            chunk += checkboxRow("xmas", xmasEnabled, translate("Snow and reindeer sleigh"), translate("Snow and a reindeer sleigh. Runs by itself on Advent Sundays and 24-26 December; switched on at other times it runs for 1 hour"));
+            chunk += checkboxRow("fireworks", fireworksEnabled, translate("New Year's Eve fireworks"), translate("Rockets. Run by themselves on 31 December from 3 pm until 2 am, without a break from 0:00 to 0:15; switched on at other times they run for 1 hour"));
+#endif
 
             // Ohne Sekundenzeiger sind Bahnhofsmodus und sanfter Sekundenzeiger aus und ausgegraut (abgeschaltete
             // Felder werden nicht gesendet); wieder angehakt kommt ihr vorheriger Zustand zurueck.

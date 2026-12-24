@@ -3739,7 +3739,13 @@
         bool drawSecond = showSecondHand && !hideSecondHand;
         bool drawHub = hubSize > 0 && !hideDetailsForRocrail;
         ClockFrameKey& lastFrame = lastClockFrame[displayNum - 1];
-        if (!forceRender && !clockFrameDirty[displayNum - 1] && lastFrame.valid && !overlayPending
+#if HAS_XMAS
+        const bool snow = xmasActive(displayNum);
+        const bool snowDue = snow && xmasDue();
+#else
+        constexpr bool snow = false, snowDue = false;
+#endif
+        if (!forceRender && !clockFrameDirty[displayNum - 1] && lastFrame.valid && !overlayPending && !snowDue
             && lastFrame.hourAngle == hourAngle
             && lastFrame.minuteAngle == minAngle
             && (!drawSecond || lastFrame.secondAngle == secAngle)
@@ -3764,6 +3770,9 @@
         // hub - saves most of the 115 KB per frame with the smooth hand.
 
         const uint32_t renderStartMicros = micros(); // fuer recordRenderFrame() / for recordRenderFrame()
+#if HAS_XMAS
+        xmasRestore(backgroundSprite); // Schnee des letzten Bildes herausnehmen / take out the snow of the last frame
+#endif
 
         // Stunden-/Minutenwinkel bewusst NICHT vergleichen - beim schwingenden Minutenzeiger aendert er sich
         // jedes Frame minimal; ein neues Zwischenbild faengt die compositeBuildCount-Pruefung ab.
@@ -3790,7 +3799,7 @@
 #endif
         bool partial = partialUpdateEnabled
             && !forceRender && !clockFrameDirty[displayNum - 1] && lastFrame.valid
-            && drawSecond && lastFrame.drawSecond
+            && ((drawSecond && lastFrame.drawSecond) || (snow && drawSecond == lastFrame.drawSecond))
             && lastFrame.drawHub == drawHub
             && lastFrame.hubSize == hubSize
             && lastFrame.hubColor == hubColor
@@ -4160,7 +4169,11 @@
             backgroundSprite.clearClipRect();
             int ox, oy;
             clockOrigin(displayNum, ox, oy);
-            pushBackgroundRect(qx0, qy0, qx1 - qx0 + 1, qy1 - qy0 + 1, ox, oy);
+
+            // Mit Schnee erst nach dem Zeichnen aller Flocken senden, sonst flackern sie
+            // With snow send only after all flakes are drawn, otherwise they flicker
+
+            if (!snow) pushBackgroundRect(qx0, qy0, qx1 - qx0 + 1, qy1 - qy0 + 1, ox, oy);
             lastRenderRect[0] = qx0; lastRenderRect[1] = qy0;
             lastRenderRect[2] = qx1 - qx0 + 1; lastRenderRect[3] = qy1 - qy0 + 1;
         }
@@ -4168,11 +4181,49 @@
             int ox, oy;
             clockOrigin(displayNum, ox, oy);
             drawCornerHints(backgroundSprite); // Hinweise in den Ecken, solange aktiv / hints in the corners while active
+#if HAS_XMAS
+            if (snow) xmasDraw(backgroundSprite, rotation);
+#endif
             backgroundSprite.pushSprite(ox, oy);
         }
         if (!partial) break;
         }
         lastRenderPartial = partial;
+#if HAS_XMAS
+        if (snow && partial) {
+            xmasDraw(backgroundSprite, rotation);
+            int ox, oy;
+            clockOrigin(displayNum, ox, oy);
+
+            // Alles in einem Schreibblock: das Panel bekommt ein fertiges Bild, nicht eines je Rechteck
+            // All in one write block: the panel gets one finished frame, not one per rectangle
+
+            tft.startWrite();
+            for (int ri = 0; ri < nRects; ri++) {
+                pushBackgroundRect(rects[ri][0], rects[ri][1], rects[ri][2] - rects[ri][0] + 1, rects[ri][3] - rects[ri][1] + 1, ox, oy);
+            }
+            for (int i = 0; i < xmasDirtyCount(); i++) {
+                int32_t x, y, w, h;
+                xmasDirtyRect(i, x, y, w, h);
+                pushBackgroundRect(x, y, w, h, ox, oy);
+            }
+#if BOARD_RGB_PANEL
+
+            // Erst nach dem Schreiben melden: der erste Schreibzugriff gleicht noch mit der vorigen Liste ab
+            // Declare only after writing: the first write still equalises with the previous list
+
+            for (int ri = 0; ri < nRects; ri++) {
+                tft.lcd4DeclareRect(rects[ri][0] + ox, rects[ri][1] + oy, rects[ri][2] - rects[ri][0] + 1, rects[ri][3] - rects[ri][1] + 1);
+            }
+            for (int i = 0; i < xmasDirtyCount(); i++) {
+                int32_t x, y, w, h;
+                xmasDirtyRect(i, x, y, w, h);
+                tft.lcd4DeclareRect(x + ox, y + oy, w, h);
+            }
+#endif
+            tft.endWrite();
+        }
+#endif
 #if BOARD_RGB_PANEL
 
         // Zeitaufteilung fuer /api/lcdstats: Rechteck/Zwischenbild, Zeiger und Nabe, Senden (Mikrosekunden)

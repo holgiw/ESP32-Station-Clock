@@ -183,6 +183,7 @@ Eine Firmware je ESP. Den Displaytyp wählt man im Tab „TFT“ oder beim Flash
 - Live-Seite `/dcf77`: Bit-Fortschritt des aktuellen und das zuletzt dekodierte Telegramm.
 - Optional blinkt eine LED während der Synchronisation, aber nur, wenn ein DCF77-Empfänger erkannt wurde.
 - Die blaue Onboard-LED (ESP32-S2, ESP32-C6) lässt sich im Tab „Uhr Einstellungen“ mit dem Haken „Onboard-LED“ (nach „Rocrail“, Voreinstellung: an) ganz abschalten: Sie leuchtet dann weder beim Start noch bei Zugriffen auf die Weboberfläche, beim DCF77-Empfang oder bei WPS.
+- Schnee mit Rentierschlitten und Silvesterfeuerwerk (ESP32-S3 und ESP32-S3-Touch-LCD-4): Der Schnee läuft an den Adventssonntagen und vom 24. bis 26. Dezember von selbst, das Feuerwerk vom 31. Dezember 15 Uhr bis 1. Januar 2 Uhr. Beide lassen sich im Tab „Zifferblatt“ oder per API (`xmas`, `fireworks`) auch zu anderen Zeiten einschalten, dann für 1 Stunde.
 
 ---
 
