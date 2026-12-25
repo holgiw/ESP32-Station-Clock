@@ -82,7 +82,7 @@ Truth values are `1` or `true` (case does not matter), anything else counts as o
 | Address | Method | Parameters | Response |
 |---|---|---|---|
 | `/api/touchlog` | GET | – | JSON: the last 8 touches as `[x, y, sx, sy]` (touch chip, clock face), `rotation`, `max` = resolution of the touch chip (Waveshare ESP32-S3-Touch-LCD-4 only) |
-| `/api/lcdstats` | GET | `trace=1` | With `trace=1`: the last 256 frames as `[start ms, duration µs, angle of the second hand in 1/100 degrees]`, without resetting the counters. Otherwise JSON: panel restarts, frames per window (`partial`, `full`) with time per frame in µs (`prep`, `comp`, `hands`, `send`), `why` (reasons for full frames), `beep`. Reading resets the counters. |
+| `/api/lcdstats` | GET | `trace=1` | With `trace=1`: the last 256 frames as `[start ms, duration µs, angle of the second hand in 1/100 degrees]`, without resetting the counters. Otherwise JSON: panel restarts, frames per window (`partial`, `full`) with time per frame in µs (`prep`, `comp`, `hands`, `send`), `why` (reasons for full frames), `beep`, `isrPercent` (load of the display interrupt, last 10 s). Reading resets the counters. |
 | `/api/frameimg` | GET | – | Last drawn frame, 480 × 480, RGB565 big-endian (460,800 bytes). Sending stalls the clock for about 1 s. |
 | `/api/fbimg` | GET | – | The frame buffer the panel currently displays (double buffer), 480 × 480, RGB565 big-endian; should equal `/api/frameimg` except for the second hand |
 | `/api/faceimg` | GET | – | Clock face cache with time and date, RGB565 |

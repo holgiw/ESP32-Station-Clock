@@ -16,6 +16,9 @@
 - ESP32-S3-Touch-LCD-4: higher frame rate, about 30 to 50 instead of 9.5 fps with snow and a wide second hand: the display interrupt runs on the second core and preloads the picture data into the cache, the second hand has its own drawing routine, and only narrow strips around the hand are sent.
 - The reindeer sleigh flies on a random, slight slant (up to about 12 degrees, climbing or sinking) and is tilted to match.
 
+### Fixed
+- ESP32-S3-Touch-LCD-4, `/api/lcdstats`: `isrPercent` and the mean times per frame are also correct when the last request was long ago (counter overflow).
+
 ## 2026-12-24
 
 ### Added

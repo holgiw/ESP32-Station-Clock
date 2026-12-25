@@ -5808,7 +5808,7 @@
             // Per frame type: count and mean in us (preparation, composite, hands/hub, send), then reset
 
             for (int k = 0; k < 2; k++) {
-                uint32_t n = lcd4Prof[k][0] ? lcd4Prof[k][0] : 1;
+                const uint64_t n = lcd4Prof[k][0] ? lcd4Prof[k][0] : 1;
                 r += String(k ? "\"full\"" : "\"partial\"") + ":{\"n\":" + String(lcd4Prof[k][0]) +
                      ",\"prep\":" + String(lcd4Prof[k][1] / n) + ",\"comp\":" + String(lcd4Prof[k][2] / n) +
                      ",\"hands\":" + String(lcd4Prof[k][3] / n) + ",\"send\":" + String(lcd4Prof[k][4] / n) + "}" + (k ? "" : ",");
@@ -5822,10 +5822,7 @@
 #else
             r += "0,0"; // nur das Waveshare-Board hat einen Beeper / only the Waveshare board has a buzzer
 #endif
-            const uint32_t isrNow = (uint32_t)esp_timer_get_time(), isrSpan = isrNow - lcd4IsrSinceUs;
-            r += "],\"isrPercent\":" + String(isrSpan ? lcd4IsrUs * 100.0f / isrSpan : 0.0f, 1) + "}}"; // Last der Display-Unterbrechung / load of the display interrupt
-            lcd4IsrUs = 0;
-            lcd4IsrSinceUs = isrNow;
+            r += "],\"isrPercent\":" + String(lcd4IsrPermille / 10.0f, 1) + "}}"; // Last der Display-Unterbrechung / load of the display interrupt
             lcd4ProfPixels = 0;
             lcd4ProfSnow = 0;
             lcd4MaxGapUs = 0;

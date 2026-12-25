@@ -82,7 +82,7 @@ Wahrheitswerte sind `1` oder `true` (Groß-/Kleinschreibung egal), alles andere 
 | Adresse | Methode | Parameter | Antwort |
 |---|---|---|---|
 | `/api/touchlog` | GET | – | JSON: die letzten 8 Berührungen als `[x, y, sx, sy]` (Touch-Chip, Zifferblatt), `rotation`, `max` = Auflösung des Touch-Chips (nur Waveshare ESP32-S3-Touch-LCD-4) |
-| `/api/lcdstats` | GET | `trace=1` | Mit `trace=1`: die letzten 256 Bilder als `[Beginn ms, Dauer µs, Winkel des Sekundenzeigers in 1/100 Grad]`, ohne Zähler zurückzusetzen. Sonst JSON: Panel-Neustarts, Bilder je Fenster (`partial`, `full`) mit Zeit je Bild in µs (`prep`, `comp`, `hands`, `send`), `why` (Gründe für Vollbilder), `beep`. Das Lesen setzt die Zähler zurück. |
+| `/api/lcdstats` | GET | `trace=1` | Mit `trace=1`: die letzten 256 Bilder als `[Beginn ms, Dauer µs, Winkel des Sekundenzeigers in 1/100 Grad]`, ohne Zähler zurückzusetzen. Sonst JSON: Panel-Neustarts, Bilder je Fenster (`partial`, `full`) mit Zeit je Bild in µs (`prep`, `comp`, `hands`, `send`), `why` (Gründe für Vollbilder), `beep`, `isrPercent` (Last der Display-Unterbrechung, letzte 10 s). Das Lesen setzt die Zähler zurück. |
 | `/api/frameimg` | GET | – | Zuletzt gezeichnetes Bild, 480 × 480, RGB565 big-endian (460 800 Byte). Das Senden hält die Uhr etwa 1 s an. |
 | `/api/fbimg` | GET | – | Der vom Panel gerade angezeigte Bildspeicher (Doppelpuffer), 480 × 480, RGB565 big-endian; sollte bis auf den Sekundenzeiger gleich `/api/frameimg` sein |
 | `/api/faceimg` | GET | – | Zifferblatt-Cache mit Uhrzeit und Datum, RGB565 |

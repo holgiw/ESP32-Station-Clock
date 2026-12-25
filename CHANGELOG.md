@@ -16,6 +16,9 @@
 - ESP32-S3-Touch-LCD-4: Höhere Bildrate, mit Schnee und breitem Sekundenzeiger rund 30 bis 50 statt 9,5 Bilder/s: Die Display-Unterbrechung läuft auf dem zweiten Kern und lädt die Bilddaten in den Cache vor, der Sekundenzeiger hat eine eigene Zeichenroutine, gesendet werden nur schmale Streifen um den Zeiger.
 - Der Rentierschlitten fliegt in zufälliger, leichter Schräge (bis etwa 12 Grad, steigend oder sinkend) und ist entsprechend geneigt.
 
+### Behoben
+- ESP32-S3-Touch-LCD-4, `/api/lcdstats`: `isrPercent` und die mittleren Zeiten je Bild stimmen auch, wenn der letzte Abruf lange her ist (Zählerüberlauf).
+
 ## 2026-12-24
 
 ### Hinzugefügt

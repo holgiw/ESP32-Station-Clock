@@ -223,8 +223,8 @@ constexpr int LCD4_PIN_SPI_SCK = 2, LCD4_PIN_SPI_SDA = 1;         // 3-Draht-SPI
 
 // Zeitaufteilung der Bilder fuer /api/lcdstats ([0] Teilbild, [1] volles Bild: Anzahl, Vorbereitung, Zwischenbild, Zeiger, Senden in us)
 // Frame time split for /api/lcdstats ([0] partial frame, [1] full frame: count, preparation, composite, hands, send in us)
-inline volatile uint32_t lcd4Prof[2][5] = {};
-inline volatile uint32_t lcd4ProfPixels = 0, lcd4ProfSnow = 0;
+inline uint64_t lcd4Prof[2][5] = {}; // 64 Bit: die Summen in us laufen sonst nach gut einer Stunde ueber / 64 bit: the sums in us would overflow after a good hour otherwise
+inline uint64_t lcd4ProfPixels = 0, lcd4ProfSnow = 0;
 inline volatile uint32_t lcd4Why[16] = {}; // warum ein Frame voll statt Teilbild war (renderClockFrame()) / why a frame was full instead of partial (renderClockFrame())
 
     // Pixeltakt des RGB-Busses: 12 MHz = 42 Bilder/s. Das Nachfuellen der Bounce-Puffer aus dem PSRAM schafft bei den
@@ -670,12 +670,22 @@ inline int lcd4FrameShiftX = 0, lcd4FrameShiftY = 0;
 inline volatile int lcd4IsrCore = 0;
 inline volatile bool lcd4Preload = true;
 
-    // Rechenzeit der Display-Unterbrechung messen (fuer /api/lcdstats) / measure the computing time of the display interrupt (for /api/lcdstats)
+    // Rechenzeit der Display-Unterbrechung messen (fuer /api/lcdstats): Anteil in Promille ueber je 10 s
+    // Measure the computing time of the display interrupt (for /api/lcdstats): share in per mille over 10 s each
 
-inline volatile uint32_t lcd4IsrUs = 0, lcd4IsrSinceUs = 0;
+constexpr uint32_t LCD4_ISR_WINDOW_US = 10000000;
+inline volatile uint32_t lcd4IsrPermille = 0;
+inline uint32_t lcd4IsrUs = 0, lcd4IsrSinceUs = 0; // nur in der Unterbrechung / in the interrupt only
 struct Lcd4IsrTimer {
     const uint32_t start = (uint32_t)esp_timer_get_time();
-    ~Lcd4IsrTimer() { lcd4IsrUs = lcd4IsrUs + ((uint32_t)esp_timer_get_time() - start); }
+    ~Lcd4IsrTimer() {
+        const uint32_t now = (uint32_t)esp_timer_get_time(), span = now - lcd4IsrSinceUs;
+        lcd4IsrUs += now - start;
+        if (span < LCD4_ISR_WINDOW_US) return;
+        lcd4IsrPermille = lcd4IsrUs / (span / 1000);
+        lcd4IsrUs = 0;
+        lcd4IsrSinceUs = now;
+    }
 };
 
 inline bool lcd4BounceEmpty(esp_lcd_panel_handle_t, void* buf, int posPx, int lenBytes, void*) {
