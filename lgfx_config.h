@@ -224,7 +224,7 @@ constexpr int LCD4_PIN_SPI_SCK = 2, LCD4_PIN_SPI_SDA = 1;         // 3-Draht-SPI
 // Zeitaufteilung der Bilder fuer /api/lcdstats ([0] Teilbild, [1] volles Bild: Anzahl, Vorbereitung, Zwischenbild, Zeiger, Senden in us)
 // Frame time split for /api/lcdstats ([0] partial frame, [1] full frame: count, preparation, composite, hands, send in us)
 inline volatile uint32_t lcd4Prof[2][5] = {};
-inline volatile uint32_t lcd4ProfPixels = 0;
+inline volatile uint32_t lcd4ProfPixels = 0, lcd4ProfSnow = 0;
 inline volatile uint32_t lcd4Why[16] = {}; // warum ein Frame voll statt Teilbild war (renderClockFrame()) / why a frame was full instead of partial (renderClockFrame())
 
     // Pixeltakt des RGB-Busses: 12 MHz = 42 Bilder/s. Das Nachfuellen der Bounce-Puffer aus dem PSRAM schafft bei den
@@ -331,28 +331,27 @@ inline bool lcd4ExpanderSafeWrite(uint8_t reg, uint8_t value) {
     return Wire.endTransmission() == 0;
 }
 
-    // Beeper aus, mehrfach: erst das Ausgangsregister (Beeper low), dann die Richtung (Pins werden Ausgang) - so gibt der Pin nie
-    // kurz "an" aus. Nach dem Einschalten braucht der Expander evtl. einen Moment, einzelne Zugriffe gehen auch verloren, daher
-    // bis zu 20 Versuche und danach zwei Wiederholungen.
+    // Beeper aus: erst das Ausgangsregister (Beeper low), dann die Richtung (Pins werden Ausgang), dann noch einmal die Ausgaenge.
+    // Zwischen zwei Zugriffen liegen LCD4_EXPANDER_SPACING_MS, sonst verwechselt der Expander die Register und der Richtungswert
+    // 0xFF schaltet den Beeper ein. Nach dem Einschalten braucht er evtl. einen Moment, daher bis zu 20 Versuche.
 
-    // Buzzer off, several times: first the output register (buzzer low), then the direction (pins become outputs) - so the pin
-    // never briefly outputs "on". After power-up the expander may need a moment and single accesses get lost, hence up to 20
-    // attempts and two repetitions afterwards.
+    // Buzzer off: first the output register (buzzer low), then the direction (pins become outputs), then the outputs once more.
+    // LCD4_EXPANDER_SPACING_MS lie between two accesses, otherwise the expander mixes up the registers and the direction value
+    // 0xFF switches the buzzer on. After power-up it may need a moment, hence up to 20 attempts.
+
+constexpr unsigned long LCD4_EXPANDER_SPACING_MS = 50;
 
 inline void lcd4BuzzerOff() {
     Wire.begin(SDA_PIN, SCL_PIN, 400000);
     const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     for (int tries = 0; tries < 20; tries++) {
-        bool ok = lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
-        ok = lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF) && ok;
-        if (ok) break;
+        if (lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll)) break;
         delay(10);
     }
-    for (int rep = 0; rep < 2; rep++) {
-        delay(5);
-        lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
-        lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF);
-    }
+    delay(LCD4_EXPANDER_SPACING_MS);
+    lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF);
+    delay(LCD4_EXPANDER_SPACING_MS);
+    lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
 }
 
     // Beeper kurz einschalten (beim Start): Ausgangsregister mit gesetztem Beeper-Bit, nach ms wieder aus - mit Abstand zwischen
@@ -378,7 +377,7 @@ inline void lcd4Beep(uint16_t ms) {
     }
     for (int rep = 0; rep < 3; rep++) {
         lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
-        delay(5);
+        delay(LCD4_EXPANDER_SPACING_MS);
     }
 }
 
@@ -447,7 +446,6 @@ inline void lcd4SetBacklight(uint8_t level) {
 
 inline volatile uint8_t lcd4PwmWritten = LCD4_BACKLIGHT_PWM;
 inline volatile unsigned long lcd4LastExpanderMs = 0;
-constexpr unsigned long LCD4_EXPANDER_SPACING_MS = 50; // wie die Schritte beim Beeper / like the steps of the buzzer
 
 inline bool lcd4ExpanderIdle() {
     return millis() - lcd4LastExpanderMs >= LCD4_EXPANDER_SPACING_MS;
@@ -457,14 +455,29 @@ inline void lcd4ExpanderRefresh() {
     static uint8_t next = 0;
     const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
     lcd4LastExpanderMs = millis();
-    if (next == 1) lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
-    else if (next == 3) lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF);
+    if (next & 1) lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll); // jedes zweite Mal, auch gleich nach der Richtung / every other time, also right after the direction
+    else if (next == 2) lcd4ExpanderSafeWrite(LCD4_EXP_REG_DIR, 0xFF);
     else {
         const uint8_t pwm = lcd4BacklightPwm;
         lcd4ExpanderSafeWrite(LCD4_EXP_REG_PWM, pwm);
         lcd4PwmWritten = pwm;
     }
     next = (next + 1) % 4;
+}
+
+    // Beeper nachtraeglich abschalten: beim Start laeuft checkTouch() noch nicht, waehrend des WLAN-Aufbaus daher alle 300 ms ein
+    // Zugriff (sure = false), nach dem Verbinden drei mit Abstand (sure = true, rund 150 ms).
+    // Switch the buzzer off afterwards: checkTouch() does not run yet at start, hence one access every 300 ms while the WiFi
+    // connects (sure = false) and three spaced ones once connected (sure = true, about 150 ms).
+
+inline void lcd4BuzzerSilence(bool sure) {
+    const uint8_t outAll = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_LCD_RST) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3);
+    if (!sure && millis() - lcd4LastExpanderMs < 300) return;
+    for (int rep = 0; rep < (sure ? 3 : 1); rep++) {
+        while (!lcd4ExpanderIdle()) delay(5);
+        lcd4ExpanderSafeWrite(LCD4_EXP_REG_OUT, outAll);
+        lcd4LastExpanderMs = millis();
+    }
 }
 
     // Geaenderten PWM-Wert gleich schreiben, wenn der letzte Zugriff lang genug her ist (aus checkTouch(), jeder Durchlauf)
@@ -485,12 +498,15 @@ inline void lcd4BacklightTick() {
     // must be running (setup()). The RGB signals only start with tft.init().
 
 inline void lcd4PanelInit() {
+    delay(LCD4_EXPANDER_SPACING_MS);                // Abstand zwischen allen Zugriffen, siehe lcd4BuzzerOff() / spacing between all accesses, see lcd4BuzzerOff()
     lcd4ExpanderWrite(LCD4_EXP_REG_DIR, 0xFF);      // alle Pins als Ausgang (sonst schwebt der Beeper-Pin hoch) / all pins as outputs (otherwise the buzzer pin floats high)
     uint8_t out = (1 << LCD4_EXIO_BL_EN) | (1 << LCD4_EXIO_TP_RST) | (1 << LCD4_EXIO_SD_CS) | (1 << LCD4_EXIO_SD_D3); // LCD-Reset aktiv, Beeper aus / LCD reset active, buzzer off
+    delay(LCD4_EXPANDER_SPACING_MS);
     lcd4ExpanderWrite(LCD4_EXP_REG_OUT, out);
-    delay(20);
+    delay(LCD4_EXPANDER_SPACING_MS);
     out |= (1 << LCD4_EXIO_LCD_RST);
     lcd4ExpanderWrite(LCD4_EXP_REG_OUT, out);
+    delay(LCD4_EXPANDER_SPACING_MS);
     lcd4ExpanderWrite(LCD4_EXP_REG_PWM, lcd4BacklightPwm);
     lcd4PwmWritten = lcd4BacklightPwm;
     lcd4LastExpanderMs = millis();
@@ -543,6 +559,7 @@ inline void lcd4PanelInit() {
     // unusually long. Pins, clock and timings come from the Bus_RGB configuration.
 
 #include <esp_timer.h>
+#include <esp32s3/rom/cache.h>
 #include <atomic>
 
 inline esp_lcd_panel_handle_t lcd4PanelHandle = nullptr;
@@ -564,7 +581,7 @@ inline uint8_t* lcd4FrameFb = nullptr;                   // Bildspeicher des ger
 inline std::atomic<bool> lcd4Open{ false };              // seit dem letzten display() wurde geschrieben / written since the last display()
 inline std::atomic<bool> lcd4PresentPending{ false };    // fertiges Bild wartet auf den Tausch / finished frame waits for the swap
 inline std::atomic<bool> lcd4Swapped{ false };           // getauscht, der Hauptlauf muss noch angleichen / swapped, the main loop still has to equalise
-inline volatile int64_t lcd4OpenSinceUs = 0;
+inline volatile uint32_t lcd4OpenSinceUs = 0;
 inline volatile uint32_t lcd4Swaps = 0;
 struct Lcd4Rect { int16_t l = INT16_MAX, t = INT16_MAX, r = -1, b = -1; };
 inline Lcd4Rect lcd4Dirty, lcd4SwapDirty;                // geaendert seit dem letzten Tausch / changed since the last swap; Rechteck des letzten Tauschs / rectangle of the last swap
@@ -647,7 +664,22 @@ inline int lcd4FrameShiftX = 0, lcd4FrameShiftY = 0;
     // 2 buffer times after the previous one, a buffer switch was missed: the driver then counts wrongly and the picture
     // stays shifted - note a restart (lcd4Reinit()).
 
+    // Kern der Display-Unterbrechung und Vorladen des naechsten Abschnitts in den Cache (zum Vergleich umschaltbar: /api/lcdresync)
+    // Core of the display interrupt and preloading the next section into the cache (switchable for comparison: /api/lcdresync)
+
+inline volatile int lcd4IsrCore = 0;
+inline volatile bool lcd4Preload = true;
+
+    // Rechenzeit der Display-Unterbrechung messen (fuer /api/lcdstats) / measure the computing time of the display interrupt (for /api/lcdstats)
+
+inline volatile uint32_t lcd4IsrUs = 0, lcd4IsrSinceUs = 0;
+struct Lcd4IsrTimer {
+    const uint32_t start = (uint32_t)esp_timer_get_time();
+    ~Lcd4IsrTimer() { lcd4IsrUs = lcd4IsrUs + ((uint32_t)esp_timer_get_time() - start); }
+};
+
 inline bool lcd4BounceEmpty(esp_lcd_panel_handle_t, void* buf, int posPx, int lenBytes, void*) {
+    Lcd4IsrTimer isrTimer;
     if (lcd4StaticOn) {
 
         // Feste Farbe (dunkelblau, RGB565 byteweise vertauscht: Bytes 0x00 0x08): kein Zugriff auf das PSRAM, bleibt auch
@@ -710,19 +742,22 @@ inline bool lcd4BounceEmpty(esp_lcd_panel_handle_t, void* buf, int posPx, int le
         // Start of a frame: show a finished frame now (swap the pointers of the two frame buffers) if the clock is not in the middle of
         // writing; if the writing hangs for more than 200 ms it counts as finished. The whole frame then comes from one buffer.
 
-        if (lcd4Open.load() && now - lcd4OpenSinceUs > 200000) lcd4Open.store(false);
+        // Die Unterbrechung laeuft auf Kern 0, gezeichnet wird auf Kern 1: Pruefen und Tauschen gehoeren unter die Sperre.
+        // The interrupt runs on core 0, drawing happens on core 1: checking and swapping belong under the lock.
+
+        portENTER_CRITICAL_ISR(&lcd4Mux);
+        if (lcd4Open.load() && (uint32_t)now - lcd4OpenSinceUs > 200000) lcd4Open.store(false);
         if (lcd4PresentPending.load() && !lcd4Open.load() && !lcd4Swapped.load()) {
             uint8_t* shown = lcd4DrawFb;
             lcd4DrawFb = lcd4Fb;
             lcd4Fb = shown;
-            portENTER_CRITICAL_ISR(&lcd4Mux);
             lcd4SwapDirty = lcd4Dirty;
             lcd4Dirty = Lcd4Rect();
-            portEXIT_CRITICAL_ISR(&lcd4Mux);
             lcd4PresentPending.store(false);
             lcd4Swapped.store(true);
             lcd4Swaps++;
         }
+        portEXIT_CRITICAL_ISR(&lcd4Mux);
         lcd4FrameFb = lcd4Fb;
         lcd4FrameShiftX = lcd4ShiftX;
         lcd4FrameShiftY = lcd4ShiftY;
@@ -730,6 +765,14 @@ inline bool lcd4BounceEmpty(esp_lcd_panel_handle_t, void* buf, int posPx, int le
     const uint8_t* src = lcd4FrameFb ? lcd4FrameFb : lcd4Fb;
     if (lcd4FrameShiftX == 0 && lcd4FrameShiftY == 0) {
         memcpy(buf, src + (size_t)posPx * 2, lenBytes);
+
+        // Den naechsten Abschnitt holt die Hardware nebenher aus dem PSRAM: die folgende Kopie wartet dann kaum noch
+        // The hardware fetches the next section from PSRAM in the meantime: the following copy then hardly waits
+
+        if (lcd4Preload) {
+            const int next = posPx + lenBytes / 2;
+            Cache_Start_DCache_Preload((uint32_t)(next >= 480 * 480 ? lcd4Fb : src + (size_t)next * 2), (uint32_t)lenBytes, 0);
+        }
         return false;
     }
 
@@ -771,7 +814,7 @@ inline bool lcd4VsyncEvent(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event
     // Create and start the driver. Bounce mode without a driver frame buffer needs buffers: if the free RAM does not hold two
     // in one piece, try fewer lines.
 
-inline bool lcd4CreatePanel() {
+inline bool lcd4CreatePanelHere() {
     esp_lcd_rgb_panel_config_t p = lcd4PanelCfg;
     const int tries[] = { lcd4BounceLines, 16, 8 };
     lcd4PanelHandle = nullptr;
@@ -798,13 +841,40 @@ inline bool lcd4CreatePanel() {
     return esp_lcd_panel_init(lcd4PanelHandle) == ESP_OK;
 }
 
+    // Eine Funktion auf einem Kern ausfuehren und warten: Der Treiber bindet seine Unterbrechung an den Kern, der ihn anlegt. Das
+    // Nachfuellen der Bounce-Puffer kostet viel Rechenzeit und soll die Uhr auf Kern 1 nicht bremsen.
+    // Run a function on one core and wait: the driver binds its interrupt to the core that creates it. Refilling the bounce
+    // buffers costs a lot of computing time and must not slow down the clock on core 1.
+
+struct Lcd4CoreJob {
+    bool (*fn)();
+    bool result;
+    SemaphoreHandle_t done;
+};
+inline void lcd4CoreTask(void* arg) {
+    Lcd4CoreJob* job = (Lcd4CoreJob*)arg;
+    job->result = job->fn();
+    xSemaphoreGive(job->done);
+    vTaskDelete(nullptr);
+}
+inline bool lcd4OnCore(int core, bool (*fn)()) {
+    Lcd4CoreJob job = { fn, false, xSemaphoreCreateBinary() };
+    if (!job.done) return fn();
+    if (xTaskCreatePinnedToCore(lcd4CoreTask, "lcd4Panel", 6144, &job, 5, nullptr, core) == pdPASS) xSemaphoreTake(job.done, portMAX_DELAY);
+    else job.result = fn();
+    vSemaphoreDelete(job.done);
+    return job.result;
+}
+inline bool lcd4CreatePanel() { return lcd4OnCore(lcd4IsrCore, lcd4CreatePanelHere); }
+
     // Treiber neu starten (Bildspeicher bleibt): behebt ein dauerhaft verschobenes Bild nach Flash-Schreibzugriffen
     // Restart the driver (the frame buffer stays): fixes a permanently shifted picture after flash writes
 
-inline void lcd4Reinit() {
+inline void lcd4Reinit(int core = -1) {
     if (!lcd4PanelHandle) return;
     lcd4ReinitCount++;
-    esp_lcd_panel_del(lcd4PanelHandle);
+    lcd4OnCore(lcd4IsrCore, []() { return esp_lcd_panel_del(lcd4PanelHandle) == ESP_OK; });
+    if (core >= 0) lcd4IsrCore = core;
     lcd4CreatePanel();
 }
 
@@ -931,6 +1001,51 @@ struct Panel_UhrRGB : public lgfx::Panel_RGB {
         Lcd4Rect& r = lcd4List[lcd4ListCount++];
         r.l = x; r.t = y; r.r = x + w - 1; r.b = y + h - 1;
     }
+    // Rechtecke, die der naechste Schreibblock vollstaendig ueberschreibt: dort muss lcd4WriteBegin() nicht abgleichen.
+    // Rectangles the next write block overwrites completely: lcd4WriteBegin() need not equalise there.
+
+    static constexpr int LCD4_NEXT_MAX = 48;
+    Lcd4Rect lcd4Next[LCD4_NEXT_MAX];
+    int lcd4NextCount = 0;
+
+    void lcd4AnnounceRect(int x, int y, int w, int h) {
+        if (_internal_rotation != 0 || lcd4NextCount >= LCD4_NEXT_MAX || w <= 0 || h <= 0) return;
+        Lcd4Rect& r = lcd4Next[lcd4NextCount++];
+        r.l = max(x, 0); r.t = max(y, 0); r.r = min(x + w - 1, 479); r.b = min(y + h - 1, 479);
+    }
+    void lcd4CopyBackTrimmed(const Lcd4Rect& d) {
+        const Lcd4Rect* near[LCD4_NEXT_MAX];
+        int n = 0;
+        for (int i = 0; i < lcd4NextCount; i++) {
+            const Lcd4Rect& a = lcd4Next[i];
+            if (a.t <= d.b && a.b >= d.t && a.l <= d.r && a.r >= d.l) near[n++] = &a;
+        }
+        if (!n) { lcd4CopyBack(d); return; }
+        for (int y = max((int)d.t, 0); y <= min((int)d.b, 479); y++) {
+            int l = max((int)d.l, 0), r = min((int)d.r, 479);
+            for (int i = 0; i < n && l <= r; i++) {
+                const Lcd4Rect& a = *near[i];
+                if (y < a.t || y > a.b) continue;
+                if (a.l <= l && a.r >= l) l = a.r + 1;
+                if (a.r >= r && a.l <= r) r = a.l - 1;
+            }
+            if (l <= r) memcpy(lcd4DrawFb + (size_t)y * 960 + (size_t)l * 2, lcd4Fb + (size_t)y * 960 + (size_t)l * 2, (size_t)(r - l + 1) * 2);
+        }
+    }
+
+    // Rechteck aus einem 480 breiten Bild gleichen Pixelformats direkt in den Schreibspeicher kopieren
+    // Copy a rectangle from an image of width 480 with the same pixel format straight into the write buffer
+
+    bool lcd4PushRect(const uint16_t* src, int stride, int x, int y, int w, int h) {
+        if (_internal_rotation != 0 || x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 480 || y + h > 480) return false;
+        lcd4WriteBegin();
+        for (int row = y; row < y + h; row++) memcpy(lcd4DrawFb + (size_t)row * 960 + (size_t)x * 2, src + (size_t)(row - y) * stride, (size_t)w * 2);
+        _range_mod.left = std::min<int_fast16_t>(_range_mod.left, x);
+        _range_mod.right = std::max<int_fast16_t>(_range_mod.right, x + w - 1);
+        _range_mod.top = std::min<int_fast16_t>(_range_mod.top, y);
+        _range_mod.bottom = std::max<int_fast16_t>(_range_mod.bottom, y + h - 1);
+        return true;
+    }
     void lcd4CopyBack(const Lcd4Rect& d) { // angezeigten Speicher in den Schreibspeicher / displayed buffer into the write buffer
         if (d.r < d.l || d.b < d.t) return;
         const int l = max((int)d.l, 0), r = min((int)d.r, 479);
@@ -944,16 +1059,16 @@ struct Panel_UhrRGB : public lgfx::Panel_RGB {
         for (int y = 0; y < (int)_cfg.panel_height; ++y) _lines_buffer[y] = fb + (size_t)y * stride;
     }
     void lcd4WriteBegin() {
-        lcd4OpenSinceUs = esp_timer_get_time();
+        portENTER_CRITICAL(&lcd4Mux);
+        lcd4OpenSinceUs = (uint32_t)esp_timer_get_time();
         lcd4Open.store(true);
-        if (lcd4Swapped.load()) {
-            Lcd4Rect d;
-            portENTER_CRITICAL(&lcd4Mux);
-            d = lcd4SwapDirty;
-            portEXIT_CRITICAL(&lcd4Mux);
+        const bool swapped = lcd4Swapped.load();
+        const Lcd4Rect d = lcd4SwapDirty;
+        portEXIT_CRITICAL(&lcd4Mux);
+        if (swapped) {
             lcd4SetLines(lcd4DrawFb);
             if (lcd4ListValid && lcd4ListCount > 0) {
-                for (int i = 0; i < lcd4ListCount; i++) lcd4CopyBack(lcd4List[i]);
+                for (int i = 0; i < lcd4ListCount; i++) lcd4CopyBackTrimmed(lcd4List[i]);
             }
             else lcd4CopyBack(d);
             lcd4ListCount = 0;
@@ -975,7 +1090,13 @@ struct Panel_UhrRGB : public lgfx::Panel_RGB {
             lcd4Dirty.r = max(lcd4Dirty.r, m.r); lcd4Dirty.b = max(lcd4Dirty.b, m.b);
             portEXIT_CRITICAL(&lcd4Mux);
         }
-        lgfx::Panel_RGB::display(x, y, w, h);
+
+        // Den Daten-Cache nicht zurueckschreiben: Die Unterbrechung liest den Bildspeicher ueber denselben Cache.
+        // Do not write back the data cache: the interrupt reads the frame buffer through the same cache.
+
+        _range_mod.left = _range_mod.top = INT16_MAX;
+        _range_mod.right = _range_mod.bottom = 0;
+        lcd4NextCount = 0;
         if (!lcd4Declared) lcd4ListValid = false;
         lcd4Declared = false;
         lcd4PresentPending.store(true);
@@ -996,6 +1117,8 @@ class UhrLGFX : public lgfx::LGFX_Device {
 
 public:
     void lcd4DeclareRect(int x, int y, int w, int h) { _panel_rgb.lcd4DeclareRect(x, y, w, h); }
+    void lcd4AnnounceRect(int x, int y, int w, int h) { _panel_rgb.lcd4AnnounceRect(x, y, w, h); }
+    bool lcd4PushRect(const uint16_t* src, int stride, int x, int y, int w, int h) { return _panel_rgb.lcd4PushRect(src, stride, x, y, w, h); }
     UhrLGFX() {
         {
             auto cfg = _panel_rgb.config();

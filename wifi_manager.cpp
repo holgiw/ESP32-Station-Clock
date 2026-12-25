@@ -852,7 +852,7 @@
             }
         );
         if (ssidText.length() > 0) {
-            drawWifiSymbol(statusWidth() / 2, (int)(CLOCK_HEIGHT * 0.84f), 3); // alle Boegen leuchten / all arcs lit
+            drawWifiSymbol(statusWidth() / 2, (int)(CLOCK_HEIGHT * 0.84f), 0); // nur der Punkt, Boegen grau bis zum Verbindungsversuch / only the dot, arcs grey until the connection attempt
             startScreenSlot = number;
         }
     }
@@ -991,6 +991,9 @@
                                     // display type via USB also during this wait (see handleSerialCommands())
             checkButton();          // Taster/Boot-Taste auch waehrend dieser Wartezeit
                                     // button/boot button also during this wait
+#if BOARD_WAVESHARE_S3_LCD4
+            lcd4BuzzerSilence(false);
+#endif
             if (loggingEnabled) Serial.print("");
             if (verboseMode) {
                 animateCursor(statusWidth() / 2, (int)(CLOCK_HEIGHT * 0.84f), 170);
@@ -1003,6 +1006,9 @@
 
         }
         if (loggingEnabled) Serial.println();
+#if BOARD_WAVESHARE_S3_LCD4
+        lcd4BuzzerSilence(true); // Startbeep sicher beenden / end the startup beep for certain
+#endif
 
         if (WiFi.status() != WL_CONNECTED) {
             DEBUG_PRINTLN("[WiFi] Connection to '" + wifiSsid[number] + "' failed or timed out (last disconnect reason: " + wifiDisconnectReasonText(lastWifiDisconnectReason) + ")");

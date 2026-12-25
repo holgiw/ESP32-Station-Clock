@@ -181,6 +181,7 @@ One firmware per ESP. The display type is chosen in the "TFT" tab or when flashi
 - Live page `/dcf77`: bit progress of the current telegram and the last decoded one.
 - Optional LED blink during synchronization, only if a DCF77 receiver was detected.
 - The blue onboard LED (ESP32-S2, ESP32-C6) can be switched off completely in the "Clock Setup" tab with the "Onboard LED" checkbox (after "Rocrail", on by default): it then never lights up at start, on web access, on DCF77 reception or on WPS.
+- The beep at start (ESP32-S3-Touch-LCD-4) can be switched off with the "Startup beep" checkbox in the "Clock Setup" tab (on by default).
 - Snow with a reindeer sleigh and New Year's Eve fireworks (ESP32-S3 and ESP32-S3-Touch-LCD-4): the snow runs by itself on Advent Sundays and from 24 to 26 December, the fireworks from 31 December 3 pm to 1 January 2 am. Both can also be switched on at other times on the clock face tab or via the API (`xmas`, `fireworks`), then for 1 hour.
 
 ---

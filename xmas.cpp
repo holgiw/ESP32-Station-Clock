@@ -16,6 +16,7 @@
         constexpr int ROCKETS = 4;                 // gleichzeitig in der Luft / in the air at the same time
         constexpr int SPARKS = BOARD_RGB_PANEL ? 52 : 44;
         constexpr int SLEIGH_SLOT = FLAKES;
+        constexpr float SLEIGH_SLANT = 0.22f; // groesste Schraege, etwa 12 Grad / steepest slant, about 12 degrees
         constexpr int FIRE_SLOT = FLAKES + 1;      // je Rakete sie selbst und ihre Funken / per rocket itself and its sparks
         constexpr int OBJECTS = FIRE_SLOT + ROCKETS * (SPARKS + 1);
 
@@ -71,6 +72,7 @@
         int sleighX = 0, sleighY = 0, sleighFrame = 0;
         bool sleighToRight = false;   // Flugrichtung; das Bild schaut nach links / flight direction; the image faces left
         float sleighTop = 0.0f;       // Flughoehe der laufenden Ueberfahrt / height of the current flight
+        float sleighSlope = 0.0f;     // Schraege der Bahn, dy/dx am Bildschirm / slant of the path, dy/dx on screen
         float sleighLevel = 0.2f;     // dieselbe als Anteil 0..1 im erlaubten Bereich / the same as 0..1 within the allowed range
         Rocket rockets[ROCKETS];
         float untilLaunch = 0.0f;     // Sekunden bis zur naechsten Rakete / seconds until the next rocket
@@ -105,8 +107,9 @@
             const float half = XMAS_SLEIGH_W / 2.0f + CLOCK_WIDTH * 0.1f;
             const float reach = sqrtf(radius * radius - half * half);
             const float wave = CLOCK_HEIGHT * 0.02f;
-            const float highest = CLOCK_HEIGHT / 2.0f - reach + wave;
-            const float lowest = CLOCK_HEIGHT / 2.0f + reach - wave - XMAS_SLEIGH_H;
+            const float tilt = fabsf(sleighSlope) * (XMAS_SLEIGH_W / 2.0f + CLOCK_WIDTH * 0.1f);
+            const float highest = CLOCK_HEIGHT / 2.0f - reach + wave + tilt;
+            const float lowest = CLOCK_HEIGHT / 2.0f + reach - wave - tilt - XMAS_SLEIGH_H;
             sleighLevel = fmodf(sleighLevel + randomFloat(0.25f, 0.75f), 1.0f);
             return highest + (lowest - highest) * sleighLevel;
         }
@@ -335,6 +338,7 @@
                 flying = true;
                 flightStart = sleighSince = now;
                 sleighWait = randomMs(45.0f, 75.0f);
+                sleighSlope = randomFloat(-SLEIGH_SLANT, SLEIGH_SLANT); // vor der Hoehe / before the height
                 sleighTop = newSleighTop();
                 sleighToRight = esp_random() & 1; // von rechts oder links herein / enters from the right or the left
             }
@@ -343,7 +347,8 @@
             if (p >= 1.0f) { flying = false; return; }
             const float way = p * (CLOCK_WIDTH + XMAS_SLEIGH_W);
             sleighX = (int)lroundf(sleighToRight ? way - XMAS_SLEIGH_W : CLOCK_WIDTH - way);
-            sleighY = (int)lroundf(sleighTop + CLOCK_HEIGHT * 0.02f * sinf(p * 12.57f));
+            const float fromMiddle = sleighX + (XMAS_SLEIGH_W - CLOCK_WIDTH) / 2.0f;
+            sleighY = (int)lroundf(sleighTop + sleighSlope * fromMiddle + CLOCK_HEIGHT * 0.02f * sinf(p * 12.57f));
             sleighFrame = ((now - flightStart) / XMAS_LEG_MS) & 3;
         }
 
@@ -351,11 +356,16 @@
 
         void dot(const Canvas& c, float cx, float cy, float r, uint16_t color, float alpha) {
             const int x1 = (int)ceilf(cx + r + 0.5f), y1 = (int)ceilf(cy + r + 0.5f);
+
+            // Nur am Rand ist eine Wurzel noetig / a square root is only needed at the edge
+
+            const float outer = (r + 0.5f) * (r + 0.5f), inner = r > 0.5f ? (r - 0.5f) * (r - 0.5f) : -1.0f;
+            const uint32_t full = (uint32_t)alpha;
             for (int y = (int)floorf(cy - r - 0.5f); y <= y1; y++) {
                 for (int x = (int)floorf(cx - r - 0.5f); x <= x1; x++) {
-                    const float cover = r + 0.5f - sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
-                    if (cover <= 0.0f) continue;
-                    c.put(x, y, color, (uint32_t)(alpha * min(cover, 1.0f)));
+                    const float d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                    if (d2 >= outer) continue;
+                    c.put(x, y, color, d2 <= inner ? full : (uint32_t)(alpha * (r + 0.5f - sqrtf(d2))));
                 }
             }
         }
@@ -427,17 +437,24 @@
         }
 
         Area drawSleigh(const Canvas& c) {
-            const Area a = c.area(sleighX, sleighY, sleighX + XMAS_SLEIGH_W - 1, sleighY + XMAS_SLEIGH_H - 1);
+            const int lift = (int)ceilf(fabsf(sleighSlope) * XMAS_SLEIGH_W / 2.0f); // Ueberstand der Neigung / tilt overhang
+            const Area a = c.area(sleighX, sleighY - lift, sleighX + XMAS_SLEIGH_W - 1, sleighY + XMAS_SLEIGH_H - 1 + lift);
             if (!save(c, a)) return Area();
             uint16_t palette[16];
             for (int i = 0; i < 16; i++) palette[i] = dimmed888(XMAS_PALETTE[i]);
             const uint8_t* src = XMAS_SLEIGH[sleighFrame];
             const int first = max(0, -sleighX), last = min(XMAS_SLEIGH_W, CLOCK_WIDTH - sleighX);
+
+            // Spalten versetzt, damit das Gespann in Flugrichtung geneigt ist
+            // columns shifted so that the team is tilted along its path
+
+            int16_t shift[XMAS_SLEIGH_W];
+            for (int x = first; x < last; x++) shift[x] = (int16_t)lroundf(sleighSlope * (x - (XMAS_SLEIGH_W - 1) / 2.0f));
             for (int y = 0; y < XMAS_SLEIGH_H; y++) {
                 const uint8_t* row = src + y * XMAS_SLEIGH_W;
                 for (int x = first; x < last; x++) {
                     const uint8_t v = row[sleighToRight ? XMAS_SLEIGH_W - 1 - x : x]; // gespiegelt / mirrored
-                    if (v & 15) c.put(sleighX + x, sleighY + y, palette[v >> 4], ((v & 15) * 32 + 7) / 15);
+                    if (v & 15) c.put(sleighX + x, sleighY + y + shift[x], palette[v >> 4], ((v & 15) * 32 + 7) / 15);
                 }
             }
             return a;

@@ -82,11 +82,11 @@ Truth values are `1` or `true` (case does not matter), anything else counts as o
 | Address | Method | Parameters | Response |
 |---|---|---|---|
 | `/api/touchlog` | GET | – | JSON: the last 8 touches as `[x, y, sx, sy]` (touch chip, clock face), `rotation`, `max` = resolution of the touch chip (Waveshare ESP32-S3-Touch-LCD-4 only) |
-| `/api/lcdstats` | GET | – | JSON: panel restarts, frames per window (`partial`, `full`) with time per frame in µs (`prep`, `comp`, `hands`, `send`), `why` (reasons for full frames), `beep`. Reading resets the counters. |
+| `/api/lcdstats` | GET | `trace=1` | With `trace=1`: the last 256 frames as `[start ms, duration µs, angle of the second hand in 1/100 degrees]`, without resetting the counters. Otherwise JSON: panel restarts, frames per window (`partial`, `full`) with time per frame in µs (`prep`, `comp`, `hands`, `send`), `why` (reasons for full frames), `beep`. Reading resets the counters. |
 | `/api/frameimg` | GET | – | Last drawn frame, 480 × 480, RGB565 big-endian (460,800 bytes). Sending stalls the clock for about 1 s. |
 | `/api/fbimg` | GET | – | The frame buffer the panel currently displays (double buffer), 480 × 480, RGB565 big-endian; should equal `/api/frameimg` except for the second hand |
 | `/api/faceimg` | GET | – | Clock face cache with time and date, RGB565 |
-| `/api/lcdresync` | GET | – | Forces a new panel synchronisation |
+| `/api/lcdresync` | GET | `core` (0/1), `preload` (0/1) | Forces a new panel synchronisation; for measuring, the parameters select the core of the display interrupt and the preloading (until the restart) |
 | `/api/beeptest` | GET | `pin=4..7`, `ms=50..1500`, `tone=0\|1` | Sets an expander output high for `ms` milliseconds (`tone=1`: square wave); the buzzer is on pin 6; private network |
 | `/api/imu` | GET | – | Motion sensor: `x`, `y`, `z`, `quadrant`, `auto`, `rotation` (only boards with an IMU) |
 

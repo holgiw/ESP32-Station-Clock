@@ -195,6 +195,9 @@
     void renderInfoStrip(int x, int y, int w, int h, bool landscape, const String* lines, uint8_t count, bool colon, const String& suffix, uint16_t bg, uint16_t fg, bool push, bool useImage, uint16_t* overlayBuf = nullptr) ;
     uint32_t infoOverlayKeyNow() ;
     void applyInfoOverlay(uint16_t* buf) ;
+#if BOARD_RGB_PANEL
+    String frameTraceJson() ; // letzte Bilder fuer /api/lcdstats?trace=1 / last frames for /api/lcdstats?trace=1
+#endif
     void infoOverlayRefresh(uint32_t key) ;
     void stripDateText(const struct tm& t, String& full, String& a, String& b) ;
     String stripWeekdayText(const struct tm& t) ;

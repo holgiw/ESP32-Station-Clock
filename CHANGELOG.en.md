@@ -2,6 +2,20 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-25
+
+### Added
+- ESP32-S3-Touch-LCD-4: “Startup beep” checkbox (“Clock Setup” tab, on by default). Unchecked, the clock starts silently.
+
+### Changed
+- 480 displays: the second hand runs more evenly at the minute change. Clock face, large hands and time text are only redrawn where they change.
+- Start screen: the WiFi symbol first shows only the dot and grey arcs, the animation begins with the connection attempt.
+- Rotated display (software rotation): the connect screen and other status pictures appear at once instead of building up from the side.
+- ESP32-S3-Touch-LCD-4: the startup beep sometimes stayed on. Accesses to the buzzer chip are now spaced far enough apart, and the buzzer is switched off again while the WiFi connects and once it is connected.
+- If the second hand stalls (e.g. while the web interface is being used), it no longer jumps afterwards but runs only so much faster that it reaches the 60 on time – or, if the 60 has already passed, the next full second.
+- ESP32-S3-Touch-LCD-4: higher frame rate, about 30 to 50 instead of 9.5 fps with snow and a wide second hand: the display interrupt runs on the second core and preloads the picture data into the cache, the second hand has its own drawing routine, and only narrow strips around the hand are sent.
+- The reindeer sleigh flies on a random, slight slant (up to about 12 degrees, climbing or sinking) and is tilted to match.
+
 ## 2026-12-24
 
 ### Added

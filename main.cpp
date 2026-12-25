@@ -400,9 +400,18 @@ void setup() {
 
         lcd4BuzzerOff();
 
-        // Beim Start kurz piepen (500 ms) / beep briefly at start (500 ms)
+        // Beim Start kurz piepen (500 ms), wenn nicht abgeschaltet
+        // Beep briefly at start (500 ms) unless switched off
 
-        lcd4Beep(500);
+        {
+            Preferences beepPrefs;
+            bool bootBeep = true;
+            if (beepPrefs.begin("clock", true)) {
+                bootBeep = beepPrefs.getBool(PK_BOOT_BEEP, true);
+                beepPrefs.end();
+            }
+            if (bootBeep) lcd4Beep(500);
+        }
 #endif
 
         // CS_1 (Display-1-Chip-Select) manuell auf Output/LOW setzen - LovyanGFX

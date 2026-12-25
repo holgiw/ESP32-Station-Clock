@@ -8,6 +8,7 @@
     // on failure.
 
 #include <new>
+#include <vector>
 
     void* preferPsramMalloc(size_t size) {
         if (psramFound()) {
@@ -720,40 +721,28 @@
             return;
         }
 
-        // pushImage() sendet Bytes wie im RAM (little-endian), das Display
-        // erwartet die andere Reihenfolge - ohne setSwapBytes(true) kommen
-        // Farben vertauscht an (z.B. Gruen 0x07E0 wird zu 0xE007).
+        // Alles in einem Schreibblock: das RGB-Panel zeigt erst das fertige Bild, sonst liefe es zeilenweise ein (gedreht: von
+        // der Seite). Die Pixel stehen im Sprite schon in der Bytefolge des Displays (swap565).
 
-        // pushImage() sends bytes as they sit in RAM (little-endian), but the
-        // display expects the other byte order - without setSwapBytes(true)
-        // colors arrive swapped (e.g. green 0x07E0 becomes 0xE007).
+        // All in one write block: the RGB panel only shows the finished picture, otherwise it would build up row by row
+        // (rotated: from the side). The pixels are already in the display's byte order in the sprite (swap565).
 
-        tft.setSwapBytes(true);
-
-        const int N = CLOCK_WIDTH;
+        const uint16_t* pixels = (const uint16_t*)sprite.getBuffer();
+        if (!pixels) return;
+        const int N = CLOCK_WIDTH, stride = sprite.width();
+        tft.startWrite();
         for (int y = 0; y < N; y++) {
-            for (int x = 0; x < N; x++) {
-                int srcX, srcY;
-                switch (rotation) {
-                    case 1:  srcX = y;         srcY = N - 1 - x; break; // 90 Grad im Uhrzeigersinn
-                                                                        // 90 degrees clockwise
-                    case 2:  srcX = N - 1 - x; srcY = N - 1 - y; break; // 180 Grad
-                                                                        // 180 degrees
-                    default: srcX = N - 1 - y; srcY = x;         break; // 270 Grad im Uhrzeigersinn
-                                                                        // 270 degrees clockwise
-                }
-                rowBuffer[x] = sprite.readPixel(srcX, srcY);
+            const uint16_t* src;
+            int step;
+            switch (rotation) {
+                case 1:  src = pixels + (N - 1) * stride + y;             step = -stride; break; // 90 Grad im Uhrzeigersinn / 90 degrees clockwise
+                case 2:  src = pixels + (N - 1 - y) * stride + N - 1;     step = -1;      break; // 180 Grad / 180 degrees
+                default: src = pixels + N - 1 - y;                        step = stride;  break; // 270 Grad im Uhrzeigersinn / 270 degrees clockwise
             }
-            tft.pushImage(0, y, N, 1, rowBuffer);
+            for (int x = 0; x < N; x++, src += step) rowBuffer[x] = *src;
+            tft.pushImage(0, y, N, 1, (const lgfx::swap565_t*)rowBuffer);
         }
-
-        // Zustand zuruecksetzen - 'tft' wird an anderer Stelle (Text ueber
-        // Hardware-Rotation, updateClock() usw.) mit swapBytes=false erwartet.
-
-        // Reset the state - 'tft' is expected to have swapBytes=false
-        // elsewhere (text via hardware rotation, updateClock(), etc.).
-
-        tft.setSwapBytes(false);
+        tft.endWrite();
     }
 
 
@@ -2534,35 +2523,194 @@
     bool secondHandSS = false;   // Sprite in doppelter Aufloesung vorhanden / double resolution sprite present
     int secondHandBuiltW = 0;    // secondHandWidth beim Aufbau / secondHandWidth when built
 
-    bool buildSecondHandSS(const uint16_t* pix) {
-        const int W = HAND_WIDTH, H = HAND_HEIGHT, SS = SECOND_HAND_SS;
+    // Der Zeiger wird zusaetzlich in Stuecke mit je eigener Breite zerlegt (Spitze, Stab, Ende), damit beim Zeichnen wenig
+    // leere Flaeche anfaellt. Jedes Stueck ist eine Tabelle vorgemischter Farben (ARGB, Farbe mal Deckung): Der Wert an (i, j)
+    // ist das Mittel der vier Pixel um diese Ecke, drawHandPiece() mischt zwischen den Ecken.
+
+    // The hand is also cut into pieces with their own width each (tip, stick, tail), so that little empty area has to be
+    // processed. Every piece is a table of premultiplied colours (ARGB, colour times coverage): the value at (i, j) is the
+    // mean of the four pixels around that corner, drawHandPiece() interpolates between the corners.
+
+    struct HandPiece {
+        uint32_t* map = nullptr;
+        int w = 0, h = 0;                 // Pixel in doppelter Aufloesung, map ist (w + 1) x (h + 1) / pixels in double resolution, map is (w + 1) x (h + 1)
+        float pivotX = 0.0f, pivotY = 0.0f;
+    };
+    const int SECOND_PARTS = 5;
+    HandPiece secondPart[SECOND_PARTS];
+    int secondParts = 0; // 0 = Sprite ueber LovyanGFX zeichnen / draw the sprite via LovyanGFX
+
+    void freeSecondHandParts() {
+        for (int i = 0; i < secondParts; i++) {
+            free(secondPart[i].map);
+            secondPart[i].map = nullptr;
+        }
+        secondParts = 0;
+    }
+
+    bool makeHandPiece(HandPiece& p, LGFX_Sprite& sprite) {
+        const uint16_t* pix = (const uint16_t*)sprite.getBuffer();
+        const int w = sprite.width(), h = sprite.height();
+        if (!pix) return false;
+        p.map = (uint32_t*)preferPsramMalloc((size_t)(w + 1) * (h + 1) * sizeof(uint32_t));
+        if (!p.map) return false;
+        for (int j = 0; j <= h; j++) {
+            for (int i = 0; i <= w; i++) {
+                uint32_t n = 0, r = 0, g = 0, b = 0;
+                for (int y = max(j - 1, 0); y <= min(j, h - 1); y++) {
+                    for (int x = max(i - 1, 0); x <= min(i, w - 1); x++) {
+                        const uint16_t v = __builtin_bswap16(pix[y * w + x]); // swap565
+                        if (v == TRANSPARENT_COLOR) continue;
+                        n++;
+                        r += ((v >> 8) & 0xF8) | (v >> 13);
+                        g += ((v >> 3) & 0xFC) | ((v >> 9) & 3);
+                        b += ((v << 3) & 0xF8) | ((v >> 2) & 7);
+                    }
+                }
+                p.map[j * (w + 1) + i] = ((n * 255 / 4) << 24) | ((r / 4) << 16) | ((g / 4) << 8) | (b / 4);
+            }
+        }
+        p.w = w;
+        p.h = h;
+        p.pivotX = sprite.getPivotX();
+        p.pivotY = sprite.getPivotY();
+        return true;
+    }
+
+    // Ein Stueck gedreht um den Drehpunkt des Ziels zeichnen (Festkomma 16.16, nur innerhalb des Ausschnitts des Ziels)
+    // Draw one piece rotated around the pivot of the target (fixed point 16.16, only within the clip area of the target)
+
+    __attribute__((optimize("O2"))) void drawHandPiece(LGFX_Sprite* dst, const HandPiece& p, float angle) {
+        uint16_t* out = (uint16_t*)dst->getBuffer();
+        if (!out || !p.map) return;
+        const int stride = dst->width(), mapW = p.w + 1;
+        int32_t cx, cy, cw, ch;
+        dst->getClipRect(&cx, &cy, &cw, &ch);
+        const float rad = fmodf(angle, 360.0f) * (float)DEG_TO_RAD;
+        const float du = cosf(rad) * SECOND_HAND_SS, dv = -sinf(rad) * SECOND_HAND_SS; // Schritt je Zielpixel nach rechts / step per target pixel to the right
+        const float px = dst->getPivotX(), py = dst->getPivotY();
+        const float uMax = p.w - 0.01f, vMax = p.h - 0.01f;
+
+        // Zeilenbereich aus den vier Ecken / row range from the four corners
+
+        float yMin = 1e9f, yMax = -1e9f;
+        for (int k = 0; k < 4; k++) {
+            const float u = ((k & 1) ? p.w : 0) - p.pivotX - 0.5f, v = ((k & 2) ? p.h : 0) - p.pivotY - 0.5f;
+            const float y = py + (v * du - u * dv) / (SECOND_HAND_SS * SECOND_HAND_SS);
+            yMin = min(yMin, y);
+            yMax = max(yMax, y);
+        }
+        const int y0 = max((int)floorf(yMin), (int)cy), y1 = min((int)ceilf(yMax), (int)(cy + ch - 1));
+        const int32_t iu = (int32_t)lroundf(du * 65536.0f), iv = (int32_t)lroundf(dv * 65536.0f);
+        for (int y = y0; y <= y1; y++) {
+            const float dy = y - py;
+            const float u0 = -px * du - dy * dv + p.pivotX + 0.5f, v0 = -px * dv + dy * du + p.pivotY + 0.5f; // bei x = 0 / at x = 0
+
+            // Spalten, in denen u und v innerhalb des Stuecks liegen / columns where u and v are inside the piece
+
+            float a = (float)cx, b = (float)(cx + cw - 1);
+            if (fabsf(du) > 1e-4f) {
+                const float s = -u0 / du, e = (uMax - u0) / du;
+                a = max(a, min(s, e));
+                b = min(b, max(s, e));
+            }
+            else if (u0 < 0.0f || u0 > uMax) continue;
+            if (fabsf(dv) > 1e-4f) {
+                const float s = -v0 / dv, e = (vMax - v0) / dv;
+                a = max(a, min(s, e));
+                b = min(b, max(s, e));
+            }
+            else if (v0 < 0.0f || v0 > vMax) continue;
+            if (a > b) continue;
+            int xa = (int)ceilf(a);
+            const int xb = (int)floorf(b);
+            int32_t u = (int32_t)((u0 + xa * du) * 65536.0f), v = (int32_t)((v0 + xa * dv) * 65536.0f);
+            uint16_t* q = out + (size_t)y * stride + xa;
+            for (; xa <= xb; xa++, q++, u += iu, v += iv) {
+                if ((uint32_t)(u >> 16) >= (uint32_t)p.w || (uint32_t)(v >> 16) >= (uint32_t)p.h) continue;
+                const uint32_t* m = p.map + (v >> 16) * mapW + (u >> 16);
+                const uint32_t m0 = m[0], m1 = m[1], m2 = m[mapW], m3 = m[mapW + 1];
+                if (!(m0 | m1 | m2 | m3)) continue;
+                const uint32_t fu = (u >> 8) & 255, fv = (v >> 8) & 255, gu = 256 - fu, gv = 256 - fv;
+                const uint32_t M = 0x00FF00FF;
+                const uint32_t rbT = (((m0 & M) * gu + (m1 & M) * fu) >> 8) & M, rbB = (((m2 & M) * gu + (m3 & M) * fu) >> 8) & M;
+                const uint32_t agT = ((((m0 >> 8) & M) * gu + ((m1 >> 8) & M) * fu) >> 8) & M;
+                const uint32_t agB = ((((m2 >> 8) & M) * gu + ((m3 >> 8) & M) * fu) >> 8) & M;
+                const uint32_t rb = ((rbT * gv + rbB * fv) >> 8) & M, ag = ((agT * gv + agB * fv) >> 8) & M;
+                const uint32_t alpha = ag >> 16;
+                uint32_t r = rb >> 16, g = ag & 255, bl = rb & 255;
+                if (alpha < 255) {
+                    if (!alpha) continue;
+                    const uint32_t keep = 256 - alpha - (alpha >> 7), o = __builtin_bswap16(*q);
+                    r += ((((o >> 8) & 0xF8) | (o >> 13)) * keep) >> 8;
+                    g += ((((o >> 3) & 0xFC) | ((o >> 9) & 3)) * keep) >> 8;
+                    bl += ((((o << 3) & 0xF8) | ((o >> 2) & 7)) * keep) >> 8;
+                }
+                *q = __builtin_bswap16((uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (bl >> 3)));
+            }
+        }
+    }
+
+    // Stunden- und Minutenzeiger als ebensolche Tabelle: jedes Pixel des Sprites verdoppelt, leere Raender weggelassen. Sie
+    // entsteht beim ersten Zeichnen nach dem Laden der Zeiger (bigHandsDirty).
+    // Hour and minute hand as the same kind of table: every pixel of the sprite doubled, empty margins left out. It is
+    // created when first drawn after loading the hands (bigHandsDirty).
+
+    HandPiece bigHand[2]; // 0 = Stunde, 1 = Minute / 0 = hour, 1 = minute
+    bool bigHandsDirty = true;
+
+    bool makeBigHand(HandPiece& p, LGFX_Sprite& sprite) {
+        free(p.map);
+        p = HandPiece();
+        const uint16_t* pix = (const uint16_t*)sprite.getBuffer();
+        const int W = sprite.width(), H = sprite.height();
+        if (!pix || W <= 0 || H <= 0) return false;
         int c0 = W, c1 = -1, r0 = H, r1 = -1;
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
-                uint16_t v = pix[y * W + x];
-                if (v == 0xFFFF || v == TRANSPARENT_COLOR) continue;
-                if (x < c0) c0 = x;
-                if (x > c1) c1 = x;
-                if (y < r0) r0 = y;
-                if (y > r1) r1 = y;
+                if (__builtin_bswap16(pix[y * W + x]) == TRANSPARENT_COLOR) continue;
+                c0 = min(c0, x); c1 = max(c1, x); r0 = min(r0, y); r1 = max(r1, y);
             }
         }
         if (c1 < 0) return false;
-        c0 = max(0, c0 - 1); c1 = min(W - 1, c1 + 1); r0 = max(0, r0 - 1); r1 = min(H - 1, r1 + 1);
-        const int cw = c1 - c0 + 1, ch = r1 - r0 + 1, dw = cw * SS, dh = ch * SS;
-        if (dw > 400) return false; // rowBuffer reicht nicht / rowBuffer would be too small
-        secondHandSprite.deleteSprite();
-        if (!createSprite16(secondHandSprite, dw, dh)) return false;
 
-        // Drehpunkt in Dateikoordinaten wie beim normalen Sprite (mittiger Zuschnitt, siehe pushHandRowCentered()),
-        // dann auf das zugeschnittene, vergroesserte Sprite umgerechnet (Pixelmitte bei +0,5)
-        // Pivot in file coordinates as for the normal sprite (centre crop, see pushHandRowCentered()), then converted
-        // to the cropped, enlarged sprite (pixel centre at +0.5)
+        // Ein leeres Pixel Rand, damit die Kante beidseitig geglaettet wird
+        // One empty pixel of margin so that the edge is smoothed on both sides
 
-        const int sw = min(secondHandWidth, W);
-        const float pivotCol = (sw < W ? (W - sw) / 2 : 0) + handPivotX(sw);
-        secondHandSprite.setPivot(((pivotCol - c0) + 0.5f) * SS - 0.5f, ((HAND_PIVOT_Y - r0) + 0.5f) * SS - 0.5f);
+        c0--; r0--; c1++; r1++;
+        const int w = (c1 - c0 + 1) * SECOND_HAND_SS, h = (r1 - r0 + 1) * SECOND_HAND_SS;
+        p.map = (uint32_t*)preferPsramMalloc((size_t)(w + 1) * (h + 1) * sizeof(uint32_t));
+        if (!p.map) return false;
+        for (int j = 0; j <= h; j++) {
+            for (int i = 0; i <= w; i++) {
+                uint32_t n = 0, r = 0, g = 0, b = 0;
+                for (int k = 0; k < 4; k++) {
+                    const int xx = i - (k & 1), yy = j - (k >> 1);
+                    if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                    const int x = c0 + xx / SECOND_HAND_SS, y = r0 + yy / SECOND_HAND_SS;
+                    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                    const uint16_t v = __builtin_bswap16(pix[y * W + x]);
+                    if (v == TRANSPARENT_COLOR) continue;
+                    n++;
+                    r += ((v >> 8) & 0xF8) | (v >> 13);
+                    g += ((v >> 3) & 0xFC) | ((v >> 9) & 3);
+                    b += ((v << 3) & 0xF8) | ((v >> 2) & 7);
+                }
+                p.map[j * (w + 1) + i] = ((n * 255 / 4) << 24) | ((r / 4) << 16) | ((g / 4) << 8) | (b / 4);
+            }
+        }
+        p.w = w;
+        p.h = h;
+        p.pivotX = ((sprite.getPivotX() - c0) + 0.5f) * SECOND_HAND_SS - 0.5f;
+        p.pivotY = ((sprite.getPivotY() - r0) + 0.5f) * SECOND_HAND_SS - 0.5f;
+        return true;
+    }
 
+    // Ausschnitt ab (c0, r0) der Zeigerdatei in doppelter Aufloesung in dst schreiben
+    // write the section starting at (c0, r0) of the hand file into dst in double resolution
+
+    void fillSecondHandSS(LGFX_Sprite& dst, const uint16_t* pix, int c0, int r0, int dw, int dh) {
+        const int W = HAND_WIDTH, H = HAND_HEIGHT, SS = SECOND_HAND_SS;
         for (int Y = 0; Y < dh; Y++) {
             const float sy = (Y + 0.5f) / SS - 0.5f + r0;
             const int y0 = (int)floorf(sy);
@@ -2594,10 +2742,99 @@
                 }
                 rowBuffer[X] = px;
             }
-            secondHandSprite.pushImage(0, Y, dw, 1, rowBuffer);
+            dst.pushImage(0, Y, dw, 1, rowBuffer);
         }
+    }
+
+    void buildSecondHandParts(const uint16_t* pix, int r0, int r1, float pivotCol) {
+        const int W = HAND_WIDTH, SS = SECOND_HAND_SS, n = r1 - r0 + 1;
+        std::vector<int> lo(n, W), hi(n, -1);
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < W; x++) {
+                const uint16_t v = pix[(r0 + y) * W + x];
+                if (v == 0xFFFF || v == TRANSPARENT_COLOR) continue;
+                lo[y] = min(lo[y], x);
+                hi[y] = max(hi[y], x);
+            }
+        }
+
+        // Schnitte mit der kleinsten Gesamtflaeche suchen; der Zuschlag je Stueck verhindert unnoetige Schnitte
+        // Find the cuts with the smallest total area; the surcharge per piece avoids needless cuts
+
+        const int rows = n + 1;
+        std::vector<int32_t> cost((SECOND_PARTS + 1) * rows, INT32_MAX), from((SECOND_PARTS + 1) * rows, 0);
+        cost[0] = 0;
+        int best = 1;
+        for (int k = 1; k <= SECOND_PARTS; k++) {
+            for (int i = 1; i <= n; i++) {
+                int l = W, h = -1;
+                for (int j = i - 1; j >= 0; j--) {
+                    l = min(l, lo[j]);
+                    h = max(h, hi[j]);
+                    const int32_t before = cost[(k - 1) * rows + j];
+                    if (before == INT32_MAX) continue;
+                    const int32_t sum = before + (h < 0 ? 0 : (h - l + 3) * (i - j)) + 400;
+                    if (sum < cost[k * rows + i]) { cost[k * rows + i] = sum; from[k * rows + i] = j; }
+                }
+            }
+            if (cost[k * rows + n] < cost[best * rows + n]) best = k;
+        }
+
+        // Jedes Stueck reicht eine Zeile in die Nachbarn, damit keine Fuge entsteht
+        // every piece reaches one row into its neighbours so that no seam appears
+
+        for (int k = best, i = n; k >= 1; k--) {
+            const int j = from[k * rows + i];
+            const int a = max(0, j - 1), e = min(n - 1, i);
+            i = j;
+            int l = W, h = -1;
+            for (int y = a; y <= e; y++) { l = min(l, lo[y]); h = max(h, hi[y]); }
+            if (h < 0) continue;
+            const int c0 = max(0, l - 1), c1 = min(W - 1, h + 1), top = r0 + a;
+            const int dw = (c1 - c0 + 1) * SS, dh = (e - a + 1) * SS;
+            LGFX_Sprite part;
+            if (!createSprite16(part, dw, dh)) { freeSecondHandParts(); return; }
+            fillSecondHandSS(part, pix, c0, top, dw, dh);
+            part.setPivot(((pivotCol - c0) + 0.5f) * SS - 0.5f, ((HAND_PIVOT_Y - top) + 0.5f) * SS - 0.5f);
+            if (!makeHandPiece(secondPart[secondParts], part)) { freeSecondHandParts(); return; }
+            secondParts++;
+        }
+    }
+
+    bool buildSecondHandSS(const uint16_t* pix) {
+        freeSecondHandParts();
+        const int W = HAND_WIDTH, H = HAND_HEIGHT, SS = SECOND_HAND_SS;
+        int c0 = W, c1 = -1, r0 = H, r1 = -1;
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                uint16_t v = pix[y * W + x];
+                if (v == 0xFFFF || v == TRANSPARENT_COLOR) continue;
+                if (x < c0) c0 = x;
+                if (x > c1) c1 = x;
+                if (y < r0) r0 = y;
+                if (y > r1) r1 = y;
+            }
+        }
+        if (c1 < 0) return false;
+        c0 = max(0, c0 - 1); c1 = min(W - 1, c1 + 1); r0 = max(0, r0 - 1); r1 = min(H - 1, r1 + 1);
+        const int cw = c1 - c0 + 1, ch = r1 - r0 + 1, dw = cw * SS, dh = ch * SS;
+        if (dw > 400) return false; // rowBuffer reicht nicht / rowBuffer would be too small
+        secondHandSprite.deleteSprite();
+        if (!createSprite16(secondHandSprite, dw, dh)) return false;
+
+        // Drehpunkt in Dateikoordinaten wie beim normalen Sprite (mittiger Zuschnitt, siehe pushHandRowCentered()),
+        // dann auf das zugeschnittene, vergroesserte Sprite umgerechnet (Pixelmitte bei +0,5)
+        // Pivot in file coordinates as for the normal sprite (centre crop, see pushHandRowCentered()), then converted
+        // to the cropped, enlarged sprite (pixel centre at +0.5)
+
+        const int sw = min(secondHandWidth, W);
+        const float pivotCol = (sw < W ? (W - sw) / 2 : 0) + handPivotX(sw);
+        secondHandSprite.setPivot(((pivotCol - c0) + 0.5f) * SS - 0.5f, ((HAND_PIVOT_Y - r0) + 0.5f) * SS - 0.5f);
+
+        fillSecondHandSS(secondHandSprite, pix, c0, r0, dw, dh);
         secondHandSS = true;
         secondHandBuiltW = secondHandWidth;
+        buildSecondHandParts(pix, r0, r1, pivotCol);
         return true;
     }
 
@@ -2609,14 +2846,38 @@
     void drawSecondHand(LGFX_Sprite* dst, float angle) {
 #if BOARD_RGB_PANEL
         if (secondHandSS) {
-            secondHandSprite.pushRotateZoomWithAA(dst, angle, 1.0f / SECOND_HAND_SS, 1.0f / SECOND_HAND_SS, TRANSPARENT_COLOR);
+            const float zoom = 1.0f / SECOND_HAND_SS;
+            for (int i = 0; i < secondParts; i++) drawHandPiece(dst, secondPart[i], angle);
+            if (!secondParts) secondHandSprite.pushRotateZoomWithAA(dst, angle, zoom, zoom, TRANSPARENT_COLOR);
             return;
         }
 #endif
         secondHandSprite.pushRotatedWithAA(dst, angle, TRANSPARENT_COLOR);
     }
 
+    // Stunden- (0) oder Minutenzeiger (1) gedreht und kantengeglaettet ins Ziel zeichnen (480x480: drawHandPiece()).
+    // Draw the hour (0) or minute hand (1) rotated and anti-aliased into the target (480x480: drawHandPiece()).
+
+    void drawBigHand(LGFX_Sprite* dst, int which, float angle) {
+        LGFX_Sprite& sprite = which ? minuteHandSprite : hourHandSprite;
+#if BOARD_RGB_PANEL
+        if (bigHandsDirty) {
+            makeBigHand(bigHand[0], hourHandSprite);
+            makeBigHand(bigHand[1], minuteHandSprite);
+            bigHandsDirty = false;
+        }
+        if (bigHand[which].map) {
+            drawHandPiece(dst, bigHand[which], angle);
+            return;
+        }
+#endif
+        sprite.pushRotatedWithAA(dst, angle, TRANSPARENT_COLOR);
+    }
+
     void loadHandSprites() {
+#if BOARD_RGB_PANEL
+        bigHandsDirty = true;
+#endif
 
         // Zwischenbilder ungueltig machen: sie enthalten die alten Zeigerbilder
         // (anderer Zeigersatz oder andere Helligkeit).
@@ -2834,8 +3095,8 @@
 
         comp.hands = hands;
         if (hands) {
-            hourHandSprite.pushRotatedWithAA(comp.sprite, hourAngle, TRANSPARENT_COLOR);
-            minuteHandSprite.pushRotatedWithAA(comp.sprite, minuteAngle, TRANSPARENT_COLOR);
+            drawBigHand(comp.sprite, 0, hourAngle);
+            drawBigHand(comp.sprite, 1, minuteAngle);
         }
 
         // Nur als gueltig markieren, wenn die Zeiger wirklich drin sind - sonst
@@ -2895,6 +3156,60 @@
         return a;
     }
 
+    // Rechteck des Zifferblatts gedreht direkt in den Bildspeicher des Ziels kopieren (gleiche Abbildung wie blitFaceIntoSprite())
+    // Copy a rectangle of the clock face rotated straight into the buffer of the target (same mapping as blitFaceIntoSprite())
+
+    __attribute__((optimize("O2"))) bool copyFaceRect(LGFX_Sprite& dest, uint8_t rotation, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+        if (prepareClockFaceCache() != 2) return false;
+        const int N = CLOCK_WIDTH;
+        uint16_t* out = (uint16_t*)dest.getBuffer();
+        if (!out || !clockFaceBrightBuffer || dest.width() != N) return false;
+        x0 = max(x0, (int32_t)0); y0 = max(y0, (int32_t)0);
+        x1 = min(x1, (int32_t)N - 1); y1 = min(y1, (int32_t)N - 1);
+        const int orientation = faceOrientationFor(rotation);
+        for (int32_t y = y0; y <= y1; y++) {
+            const uint16_t* src;
+            int step;
+            switch (orientation) {
+                case 0:  src = clockFaceBrightBuffer + y * N + x0;                     step = 1;  break;
+                case 1:  src = clockFaceBrightBuffer + (N - 1 - x0) * N + y;           step = -N; break;
+                case 2:  src = clockFaceBrightBuffer + (N - 1 - y) * N + N - 1 - x0;   step = -1; break;
+                default: src = clockFaceBrightBuffer + x0 * N + N - 1 - y;             step = N;  break;
+            }
+            uint16_t* q = out + y * N + x0;
+            for (int32_t x = x0; x <= x1; x++, src += step) *q++ = __builtin_bswap16(*src);
+        }
+        return true;
+    }
+
+    // Bildfolge fuer /api/lcdstats?trace=1: Beginn, Dauer und Winkel des Sekundenzeigers der letzten Bilder
+    // Frame sequence for /api/lcdstats?trace=1: start, duration and angle of the second hand of the last frames
+
+    struct FrameTrace { uint32_t startMs; uint16_t dur10us; uint16_t angle100; };
+    static FrameTrace frameTrace[256];
+    static uint8_t frameTraceNext = 0;
+
+    void addFrameTrace(uint32_t startMs, uint32_t us, float angle) {
+        FrameTrace& f = frameTrace[frameTraceNext++];
+        f.startMs = startMs;
+        f.dur10us = (uint16_t)min(us / 10, (uint32_t)65535);
+        f.angle100 = (uint16_t)lroundf(wrapAngle(angle) * 100.0f);
+    }
+
+    String frameTraceJson() {
+        String r;
+        r.reserve(256 * 24);
+        r = "{\"now\":" + String(millis()) + ",\"second\":" + String(timeinfo.tm_sec) + ",\"frames\":[";
+        bool first = true;
+        for (int i = 0; i < 256; i++) {
+            const FrameTrace& f = frameTrace[(uint8_t)(frameTraceNext + i)];
+            if (!f.startMs) continue;
+            r += (first ? "[" : ",[") + String(f.startMs) + "," + String(f.dur10us * 10) + "," + String(f.angle100) + "]";
+            first = false;
+        }
+        return r + "]}";
+    }
+
     // 480x480: bewegen sich nur Stunden- und Minutenzeiger, baut diese Funktion das Zwischenbild nur im Rechteck
     // x0..x1 / y0..y1 neu auf (Zifferblatt dort kopieren, beide Zeiger neu setzen) statt komplett - ein volles Bild
     // kostet hier ca. 240 ms. false = nicht moeglich, dann baut drawCompositeInto() es voll auf.
@@ -2909,10 +3224,10 @@
         if (comp.assetGeneration != clockAssetGeneration) return false;
         if (hourHandSprite.width() <= 0 || minuteHandSprite.width() <= 0) return false;
         comp.sprite->setClipRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        bool ok = blitFaceIntoSprite(*comp.sprite, rotation, x0, y0, x1, y1);
+        bool ok = copyFaceRect(*comp.sprite, rotation, x0, y0, x1, y1);
         if (ok) {
-            hourHandSprite.pushRotatedWithAA(comp.sprite, hourAngle, TRANSPARENT_COLOR);
-            minuteHandSprite.pushRotatedWithAA(comp.sprite, minuteAngle, TRANSPARENT_COLOR);
+            drawBigHand(comp.sprite, 0, hourAngle);
+            drawBigHand(comp.sprite, 1, minuteAngle);
             comp.hourAngle = hourAngle;
             comp.minuteAngle = minuteAngle;
         }
@@ -2960,6 +3275,22 @@
             return false;
         }
 
+#if BOARD_RGB_PANEL
+
+        // Gleiches Format und gleiche Groesse: den Ausschnitt zeilenweise kopieren
+        // Same format and size: copy the clip area row by row
+
+        const uint16_t* from = (const uint16_t*)comp.sprite->getBuffer();
+        uint16_t* to = (uint16_t*)backgroundSprite.getBuffer();
+        if (from && to && comp.sprite->width() == backgroundSprite.width() && comp.sprite->height() == backgroundSprite.height() &&
+            comp.sprite->getColorDepth() == backgroundSprite.getColorDepth()) {
+            const int32_t stride = backgroundSprite.width();
+            int32_t cx, cy, cw, ch;
+            backgroundSprite.getClipRect(&cx, &cy, &cw, &ch);
+            for (int32_t y = cy; y < cy + ch; y++) memcpy(to + y * stride + cx, from + y * stride + cx, (size_t)cw * 2);
+            return true;
+        }
+#endif
         comp.sprite->pushSprite(&backgroundSprite, 0, 0);
         return true;
     }
@@ -2993,6 +3324,97 @@
     }
 
 
+#if BOARD_RGB_PANEL
+
+    // Ebenso fuer Stunden- (0) oder Minutenzeiger (1), knapp um den sichtbaren Teil
+    // The same for the hour (0) or minute hand (1), close around the visible part
+
+    void addBigHandBounds(int which, float angleDeg, int32_t& x0, int32_t& y0, int32_t& x1, int32_t& y1) {
+        const HandPiece& p = bigHand[which];
+        if (bigHandsDirty || !p.map) {
+            addRotatedSpriteBounds(which ? minuteHandSprite : hourHandSprite, angleDeg, x0, y0, x1, y1);
+            return;
+        }
+        const float rad = fmodf(angleDeg, 360.0f) * (float)DEG_TO_RAD, c = cosf(rad), s = sinf(rad);
+        for (int i = 0; i < 4; i++) {
+            const float u = (((i & 1) ? p.w : 0) - p.pivotX - 0.5f) / SECOND_HAND_SS, v = (((i & 2) ? p.h : 0) - p.pivotY - 0.5f) / SECOND_HAND_SS;
+            const float x = backgroundSprite.getPivotX() + 0.5f + u * c - v * s, y = backgroundSprite.getPivotY() + 0.5f + u * s + v * c;
+            x0 = min(x0, (int32_t)floorf(x) - 2);
+            y0 = min(y0, (int32_t)floorf(y) - 2);
+            x1 = max(x1, (int32_t)ceilf(x) + 2);
+            y1 = max(y1, (int32_t)ceilf(y) + 2);
+        }
+    }
+#endif
+
+
+#if BOARD_RGB_PANEL
+
+    // Zeiger aus count Stuecken (alter und neuer Stand) als Streifen von je 16 Zeilen: in jedem Streifen nur die Breite, die die
+    // gedrehten Stuecke dort belegen. Das Umschliessende waere fuer einen schraegen Zeiger ein grosses Quadrat, fast alles
+    // davon leer. Benachbarte Streifen gehen zusammen, wenn das kaum Flaeche kostet.
+
+    // Hand made of count pieces (old and new position) as strips of 16 rows each: in every strip only the width the rotated
+    // pieces occupy there. The enclosing rectangle would be a big square for a slanted hand, almost all of it empty.
+    // Neighbouring strips are joined if that hardly costs any area.
+
+    template <typename AddRect>
+    void addHandBands(const HandPiece* parts, int count, float angleOld, float angleNew, AddRect addRect) {
+        float q[SECOND_PARTS * 2][4][2];
+        int quads = 0;
+        float ymin = 1e9f, ymax = -1e9f;
+        for (int pass = 0; pass < 2; pass++) {
+            const float rad = fmodf(pass ? angleNew : angleOld, 360.0f) * (float)DEG_TO_RAD;
+            const float c = cosf(rad), s = sinf(rad);
+            for (int n = 0; n < count; n++, quads++) {
+                const HandPiece& p = parts[n];
+                const float cxs[4] = { 0.0f, (float)p.w, (float)p.w, 0.0f }, cys[4] = { 0.0f, 0.0f, (float)p.h, (float)p.h };
+                for (int i = 0; i < 4; i++) {
+                    const float u = cxs[i] - p.pivotX - 0.5f, v = cys[i] - p.pivotY - 0.5f;
+                    q[quads][i][0] = backgroundSprite.getPivotX() + 0.5f + (u * c - v * s) / SECOND_HAND_SS;
+                    q[quads][i][1] = backgroundSprite.getPivotY() + 0.5f + (u * s + v * c) / SECOND_HAND_SS;
+                    ymin = min(ymin, q[quads][i][1]);
+                    ymax = max(ymax, q[quads][i][1]);
+                }
+            }
+        }
+        const int32_t top = max((int32_t)floorf(ymin) - 2, (int32_t)0);
+        const int32_t bottom = min((int32_t)ceilf(ymax) + 2, (int32_t)(CLOCK_HEIGHT - 1));
+        int32_t jx0 = 0, jy0 = 0, jx1 = -1, jy1 = -1; // wachsender Streifen / growing strip
+        for (int32_t by = top & ~15; by <= bottom; by += 16) {
+            const float yTop = by - 2.0f, yEnd = by + 18.0f; // Rand gegen Rundung / margin against rounding
+            float xmin = 1e9f, xmax = -1e9f;
+            for (int n = 0; n < quads; n++) {
+                for (int i = 0; i < 4; i++) {
+                    const float xa = q[n][i][0], ya = q[n][i][1], xb = q[n][(i + 1) & 3][0], yb = q[n][(i + 1) & 3][1];
+                    if (ya >= yTop && ya <= yEnd) { xmin = min(xmin, xa); xmax = max(xmax, xa); }
+                    for (int k = 0; k < 2; k++) {
+                        const float yl = k ? yEnd : yTop;
+                        if (ya != yb && ((ya <= yl && yl <= yb) || (yb <= yl && yl <= ya))) {
+                            const float xi = xa + (yl - ya) * (xb - xa) / (yb - ya);
+                            xmin = min(xmin, xi); xmax = max(xmax, xi);
+                        }
+                    }
+                }
+            }
+            if (xmax < xmin) continue;
+            const int32_t x0 = (int32_t)floorf(xmin) - 2, x1 = (int32_t)ceilf(xmax) + 2, y1 = by + 15;
+            if (jx1 >= jx0) {
+                const int32_t ux0 = min(jx0, x0), ux1 = max(jx1, x1);
+                const int32_t apart = (jx1 - jx0 + 1) * (jy1 - jy0 + 1) + (x1 - x0 + 1) * 16;
+                if (jy1 + 1 == by && (ux1 - ux0 + 1) * (y1 - jy0 + 1) <= apart + 300) {
+                    jx0 = ux0; jx1 = ux1; jy1 = y1;
+                    continue;
+                }
+                addRect(jx0, jy0, jx1, jy1);
+            }
+            jx0 = x0; jx1 = x1; jy0 = by; jy1 = y1;
+        }
+        if (jx1 >= jx0) addRect(jx0, jy0, jx1, jy1);
+    }
+#endif
+
+
     // Sendet nur das Rechteck (x,y,w,h) aus backgroundSprite, zeilenweise. Setzt SPI ohne DMA-Kanal voraus -
     // sonst leitet LovyanGFX Zeilen von 65..1023 Byte auf DMA um, das es auf dem ESP32-S2 still verwirft.
 
@@ -3004,6 +3426,12 @@
         const int32_t stride = backgroundSprite.width();
         if (!buf || w <= 0 || h <= 0) return;
         tft.startWrite();
+#if BOARD_RGB_PANEL
+        if (tft.lcd4PushRect((const uint16_t*)buf + y * stride + x, stride, x + ox, y + oy, w, h)) {
+            tft.endWrite();
+            return;
+        }
+#endif
         tft.setAddrWindow(x + ox, y + oy, w, h); // ox/oy = Lage der Uhr (clockOrigin())
                                                  // ox/oy = position of the clock (clockOrigin())
         for (int32_t row = 0; row < h; row++) {
@@ -3114,6 +3542,72 @@
             t.pushRotateZoom(&s, px, py, rot * 90.0f, 1.0f, 1.0f, TRANSPARENT_COLOR);
         }
 #endif
+    }
+
+    // Stockt der Bildlauf (Webzugriff, Flash), geht der Sekundenzeiger von seiner Stelle aus weiter und laeuft nur so viel
+    // schneller, dass er puenktlich an der 60 ankommt - liegt die 60 schon zurueck, puenktlich zur naechsten vollen Sekunde.
+    // Zeiten in Sekunden der angezeigten Uhr (Rocrail: Modellzeit, scale = Beschleunigung).
+
+    // If the frames stall (web access, flash), the second hand continues from where it is and only runs so much faster that
+    // it arrives at the 60 on time - if the 60 has already passed, on time for the next full second.
+    // Times in seconds of the displayed clock (Rocrail: model time, scale = acceleration).
+
+    struct SecondCatchUp {
+        bool valid = false;
+        uint32_t lastMillis = 0;
+        float usualGap = 0.0f;  // ueblicher Bildabstand (s) / usual time between frames (s)
+        float lag = 0.0f;       // Rueckstand des Zeigers / how far the hand is behind
+        float remain = 0.0f;    // Zeit bis zur puenktlichen Ankunft / time until the arrival on time
+
+        // second = Zeit in der laufenden Minute, sweepEnd = Ankunft an der 60 / second = time within the current minute, sweepEnd = arrival at the 60
+
+        void start(float newLag, float second, float sweepEnd, float scale) {
+            lag = newLag;
+            remain = (lag > second) ? ceilf(second) - second : sweepEnd - second;
+
+            // Zu knapp oder schneller als das Zehnfache: eine der naechsten vollen Sekunden
+            // Too short or faster than ten times: one of the next full seconds
+
+            while (remain < 0.3f * scale || lag > 9.0f * remain) remain += 1.0f;
+        }
+
+        // true = es wurde gerade ein Stocken erkannt / a stall was just detected
+
+        bool update(uint32_t now, float second, float sweepEnd, float scale, bool ticking) {
+            if (!valid) {
+                valid = true;
+                lastMillis = now;
+                lag = 0.0f;
+                return false;
+            }
+            const float gap = (now - lastMillis) / 1000.0f, dt = gap * scale;
+            lastMillis = now;
+            const float limit = max(0.2f, 3.0f * usualGap);
+            usualGap += (min(gap, 0.3f) - usualGap) * 0.1f;
+            if (gap > limit && (!ticking || dt >= 1.0f)) { // tickend faellt weniger als eine Sekunde nicht auf / when ticking, less than a second is not noticeable
+                const float behind = lag + dt - min(usualGap, 0.1f) * scale;
+                if (behind < 30.0f) start(behind, second, sweepEnd, scale);
+                else lag = 0.0f; // zu weit: animateHand() faehrt den kurzen Weg / too far: animateHand() takes the short way
+                return true;
+            }
+            if (lag > 0.0f) {
+                if (dt >= remain) lag = 0.0f;
+                else {
+                    lag *= (remain - dt) / remain;
+                    remain -= dt;
+                }
+            }
+            return false;
+        }
+    };
+
+    // Je Display im Normalmodus, der dritte fuer die gemeinsame Bahnhofsuhr-Logik
+    // One per display in normal mode, the third for the shared station clock logic
+
+    static SecondCatchUp secondCatchUp[3];
+
+    void logSecondStall(const SecondCatchUp& c) {
+        if (c.lag >= 1.0f) DEBUG_PRINTLN("[Clock] second hand paused, " + String(c.lag, 1) + "s behind, on time again in " + String(c.remain, 1) + "s");
     }
 
     bool renderClockFrame(uint8_t displayNum, uint8_t rotation, float& lastHourAngleRef, float& lastMinuteAngleRef, float& lastSecondAngleRef, bool& firstRunRef) {
@@ -3262,6 +3756,45 @@
             forceRender = true;
         }
 
+        // Sekundenbruchteil fuer sanfte Bewegung aus dem Sekundenwechsel statt millis()%1000 - so endet die Bewegung genau beim
+        // Weiterspringen von t.tm_sec. Nach einem Stocken liegt der Wechsel vor dem Bild: aus dem vorigen Wechsel fortgeschrieben,
+        // begrenzt auf die Zeit seit dem letzten Bild. Mit Rocrail kommt der Bruchteil aus rocrailSecFrac.
+
+        // Sub-second fraction for smooth motion from the second change instead of millis()%1000 - so the motion ends exactly
+        // when t.tm_sec advances. After a stall the change lies before the frame: carried on from the previous change, limited
+        // to the time since the last frame. With Rocrail the fraction comes from rocrailSecFrac.
+
+        static long lastWholeSecondValue = -1;
+        static uint32_t secondBoundaryMillis = 0, secondSeenMillis = 0;
+        float secondFraction = 0.0f;
+        if (rocrailTimeReady) secondFraction = rocrailSecFrac - (float)t.tm_sec;
+        else {
+            const long wholeSecond = (long)t.tm_hour * 3600 + (long)t.tm_min * 60 + t.tm_sec;
+            if (wholeSecond != lastWholeSecondValue) {
+                long steps = wholeSecond - lastWholeSecondValue;
+                if (steps < 0) steps += 86400;
+                const int32_t frameAge = (int32_t)((uint32_t)currentMillis - secondSeenMillis);
+                int32_t age = steps <= 60 ? (int32_t)((uint32_t)currentMillis - secondBoundaryMillis) - (int32_t)steps * 1000 : 0;
+                if (age > frameAge) age = frameAge;
+                if (age < 0 || lastWholeSecondValue < 0) age = 0;
+                if (age > 999) age = 999;
+                secondBoundaryMillis = (uint32_t)currentMillis - (uint32_t)age;
+                lastWholeSecondValue = wholeSecond;
+            }
+            secondSeenMillis = (uint32_t)currentMillis;
+
+            // Deckeln statt ueberlaufen: bei einem verzoegerten Bild waere sonst kurz eine Bewegung ueber die naechste Sekunde
+            // hinaus sichtbar, bevor t.tm_sec nachzieht.
+
+            // Clamp instead of overshooting: on a delayed frame motion past the next second would otherwise be briefly visible
+            // before t.tm_sec catches up.
+
+            secondFraction = min(((uint32_t)currentMillis - secondBoundaryMillis) / 1000.0f, 0.999f);
+        }
+        const float secondNow = (float)t.tm_sec + secondFraction;
+        const float secondScale = (rocrailTimeReady && rocrailDivider > 1) ? (float)rocrailDivider : 1.0f;
+        if (firstRunRef || noTimeYet) secondCatchUp[displayNum - 1].valid = secondCatchUp[2].valid = false;
+
         if (firstRunRef) {
 
             // Sekundenzeiger dorthin setzen, wo er in der laufenden Minute
@@ -3365,7 +3898,16 @@
             // hand jumped one step ahead for one frame and back again.
 
             const uint32_t stationStepWholeMs = (uint32_t)(stationStepMs + 0.5f);
-            if (!stationWaiting && (int32_t)(currentMillis - stationLastMillis) >= (int32_t)stationStepWholeMs) {
+
+            // Der Zeiger folgt einer um den Rueckstand verschobenen Zeit (siehe SecondCatchUp)
+            // The hand follows a time shifted by how far it is behind (see SecondCatchUp)
+
+            SecondCatchUp& late = secondCatchUp[2];
+            if (late.update((uint32_t)currentMillis, secondNow, 60.0f * FAST_SECOND / 1000.0f, 1.0f, !smoothSecond)) logSecondStall(late);
+            if (stationWaiting) late.lag = 0.0f;
+            bool stationReached = false; // in diesem Bild oben angekommen / arrived at the top in this frame
+            uint32_t handMillis = (uint32_t)currentMillis - (uint32_t)lroundf(late.lag * 1000.0f);
+            while (!stationWaiting && (int32_t)(handMillis - stationLastMillis) >= (int32_t)stationStepWholeMs) {
                 stationTick++;
                 stationLastMillis += stationStepWholeMs;
 
@@ -3373,9 +3915,10 @@
                     stationTick = 60;
                     stationWaiting = true;
                     stationWaitStartMinute = t.tm_min;
+                    stationReached = true;
                 }
             }
-            else if (stationWaiting) {
+            if (stationWaiting && !stationReached) {
 
                 // Aufwachen beim Minutenwechsel statt exakt bei "Sekunde 0" - ein blockierender
                 // loadClockFace() kann Sekunde 0 verpassen. Danach die Sollposition, die die Uhrzeit gerade
@@ -3398,13 +3941,8 @@
 
                 if (t.tm_min != stationWaitStartMinute || expectedPosition < RESYNC_BELOW) {
 
-                    // Auf die verlangte Position SPRINGEN statt stur bei 0
-                    // anzufangen - bei verpasstem Wechsel steht der Zeiger so
-                    // sofort richtig statt eine Minute nachzulaufen.
-
-                    // JUMP to the requested position instead of always starting
-                    // at 0 - on a missed change the hand is immediately correct
-                    // instead of trailing a minute behind.
+                    // Verpasster Wechsel: von der 12 aus aufholen, bei grossem Rueckstand direkt auf die verlangte Position springen
+                    // Missed change: catch up from the top, with a large gap jump straight to the requested position
 
                     if (expectedPosition >= 60.0f) {
 
@@ -3417,9 +3955,15 @@
                         expectedPosition = 0.0f;
                     }
 
+                    if (expectedPosition > 0.0f && secondNow > 0.3f && secondNow < 30.0f) {
+                        late.start(secondNow, secondNow, 0.0f, 1.0f);
+                        late.remain = max(late.remain, 0.3f);
+                        handMillis = (uint32_t)currentMillis - (uint32_t)lroundf(secondNow * 1000.0f);
+                        expectedPosition = 0.0f;
+                    }
                     stationTick = (uint8_t)expectedPosition;
                     stationWaiting = false;
-                    stationLastMillis = currentMillis - (unsigned long)((expectedPosition - (float)stationTick) * stationStepMs);
+                    stationLastMillis = handMillis - (uint32_t)((expectedPosition - (float)stationTick) * stationStepMs);
 
                     // Sekundenzeiger korrekt synchronisieren
                     // Synchronize the second hand correctly
@@ -3428,7 +3972,7 @@
                 }
             }
 
-            float subTick = (float)(int32_t)(currentMillis - stationLastMillis) / (float)stationStepWholeMs;
+            float subTick = (float)(int32_t)(handMillis - stationLastMillis) / (float)stationStepWholeMs;
             if (subTick < 0.0f) subTick = 0.0f;
 
             // Auf 1.0 begrenzen statt auf 0.0 zurueckzusetzen: bei einem zu
@@ -3474,58 +4018,15 @@
 
         if (!waitAtTwelve) {
 
-            // Sekundenbruchteil fuer sanfte Bewegung aus dem zuletzt beobachteten Sekundenwechsel statt
-            // millis()%1000 - so endet die Bewegung genau beim Weiterspringen von t.tm_sec. Mit Rocrail kommt
-            // der Bruchteil schon aus rocrailSecFrac.
+            // Position des Zeigers: die Uhrzeit abzueglich des Rueckstands nach einem Stocken (siehe SecondCatchUp)
+            // Position of the hand: the time minus how far it is behind after a stall (see SecondCatchUp)
 
-            // Sub-second fraction for smooth motion from the last observed second change instead of
-            // millis()%1000 - so the motion ends exactly when t.tm_sec advances. With Rocrail the fraction
-            // already comes from rocrailSecFrac.
-
-            static long lastWholeSecondValue = -1;
-            static unsigned long secondBoundaryMillis = 0;
-            float realSubSecond = 0.0f;
-
-            // Nur pflegen, wenn gebraucht - bei aktiver Rocrail-Modellzeit kommt der Bruchteil aus
-            // rocrailSecFrac.
-
-            // Only maintained when needed - with active Rocrail model time the fraction comes from
-            // rocrailSecFrac.
-
-            if (!rocrailTimeReady) {
-                long currentWholeSecond = (long)t.tm_hour * 3600 + (long)t.tm_min * 60 + t.tm_sec;
-                if (currentWholeSecond != lastWholeSecondValue) {
-                    lastWholeSecondValue = currentWholeSecond;
-                    secondBoundaryMillis = currentMillis;
-                }
-                realSubSecond = (currentMillis - secondBoundaryMillis) / 1000.0f;
-
-                // Deckeln statt ueberlaufen: bei einem verzoegerten Frame waere sonst kurz eine Bewegung
-                // ueber die naechste Sekunde hinaus sichtbar, bevor t.tm_sec nachzieht.
-
-                // Clamp instead of overshooting: on a delayed frame motion past the next second would
-                // otherwise be briefly visible before t.tm_sec catches up.
-
-                if (realSubSecond < 0.0f) realSubSecond = 0.0f;
-                else if (realSubSecond > 0.999f) realSubSecond = 0.999f;
-            }
-
-            // rocrailSecFrac enthaelt Ganzzahl und Bruchteil - minus t.tm_sec ergibt genau den
-            // Divider-skalierten Bruchteil, analog zu realSubSecond.
-
-            // rocrailSecFrac holds the whole and fractional part - minus t.tm_sec yields exactly the
-            // divider-scaled fraction, analogous to realSubSecond.
-
-            float secondFraction = rocrailTimeReady ? (rocrailSecFrac - (float)t.tm_sec) : realSubSecond;
-
-            float targetSecAngle;
-            if (smoothSecond) {
-                float smoothSecondValue = (float)t.tm_sec + secondFraction;
-                targetSecAngle = rotatedAngle(smoothSecondValue * 6.0f, orientation);
-            }
-            else {
-                targetSecAngle = rotatedAngle(secAngle, orientation);
-            }
+            SecondCatchUp& late = secondCatchUp[displayNum - 1];
+            if (late.update((uint32_t)currentMillis, secondNow, 60.0f, secondScale, !smoothSecond)) logSecondStall(late);
+            float handSecond = secondNow - late.lag;
+            if (handSecond < 0.0f) handSecond += 60.0f;
+            if (!smoothSecond) handSecond = floorf(handSecond);
+            const float targetSecAngle = rotatedAngle(handSecond * 6.0f, orientation);
 
             // Sichtbaren Sprung abfedern: rueckwaerts (Zeitkorrektur) oder ungewoehnlich weit vorwaerts
             // (verzoegerter Frame); normale Ticks gelten sofort. Das Log vermerkt Beginn und Ende jeder
@@ -3860,11 +4361,22 @@
         const float drawMinAngle = (subdial && partial) ? lastFrame.minuteAngle : minAngle;
 
         int32_t px0 = INT32_MAX, py0 = INT32_MAX, px1 = INT32_MIN, py1 = INT32_MIN;
-        int32_t rects[40][4];  // Teilrechtecke (x0, y0, x1, y1), einzeln statt als ein grosses / partial rectangles (x0, y0, x1, y1), one by one instead of one big one
+        // Sekundenzeiger und zwei grosse Zeiger ergeben je hoechstens 30 Streifen; static, damit der Stapel klein bleibt
+        // The second hand and two large hands give at most 30 strips each; static to keep the stack small
+
+#if BOARD_RGB_PANEL
+        constexpr int RECTS_MAX = 112, COMP_RECTS_MAX = 68;
+#else
+        constexpr int RECTS_MAX = 8;
+#endif
+        static int32_t rects[RECTS_MAX][4];  // Teilrechtecke (x0, y0, x1, y1), einzeln statt als ein grosses / partial rectangles (x0, y0, x1, y1), one by one instead of one big one
         int nRects = 0;
 #if BOARD_RGB_PANEL
-        bool handsMoved = false;
+        static int32_t compRects[COMP_RECTS_MAX][4]; // hier aendert sich das Zwischenbild (Zeiger, Text) / the composite changes here (hands, text)
+        int nCompRects = 0;
+        float compHour = hourAngle, compMinute = minAngle;
 #endif
+        bool handBands = false; // Rechtecke als Streifen um den Zeiger / rectangles as strips around the hand
         if (partial) {
             if (subdial) backgroundSprite.setPivot(subX, subY);
 #if BOARD_RGB_PANEL
@@ -3877,67 +4389,23 @@
                 b = max(b, (int32_t)0);
                 c = min(c, (int32_t)(CLOCK_WIDTH - 1));
                 d = min(d, (int32_t)(CLOCK_HEIGHT - 1));
-                if (c < a || d < b || nRects >= 40) return;
+                if (c < a || d < b || nRects >= RECTS_MAX) return;
                 rects[nRects][0] = a; rects[nRects][1] = b; rects[nRects][2] = c; rects[nRects][3] = d;
                 nRects++;
             };
 
 #if BOARD_RGB_PANEL
-            // Ein Zeiger (alter und neuer Stand) als Streifen von je 16 Zeilen: in jedem Streifen nur die Breite, die die beiden
-            // gedrehten Zeigerflaechen dort belegen. Das Umschliessende beider waere fuer einen schraegen Zeiger ein grosses
-            // Quadrat, fast alles davon leer.
-
-            // A hand (old and new position) as strips of 16 rows each: in every strip only the width the two rotated hand areas
-            // occupy there. The enclosing rectangle of both would be a big square for a slanted hand, almost all of it empty.
-
-            auto quadOf = [&](LGFX_Sprite& sprite, float angleDeg, float scale, float q[4][2]) {
-                const float rad = fmodf(angleDeg, 360.0f) * (float)DEG_TO_RAD;
-                const float c = cosf(rad), s = sinf(rad);
-                const float dstX = backgroundSprite.getPivotX() + 0.5f, dstY = backgroundSprite.getPivotY() + 0.5f;
-                const float srcX = sprite.getPivotX() + 0.5f, srcY = sprite.getPivotY() + 0.5f;
-                const float w = (float)sprite.width(), h = (float)sprite.height();
-                const float cxs[4] = { 0.0f, w, w, 0.0f }, cys[4] = { 0.0f, 0.0f, h, h };
-                for (int i = 0; i < 4; i++) {
-                    const float u = cxs[i] - srcX, v = cys[i] - srcY;
-                    q[i][0] = dstX + (u * c - v * s) * scale;
-                    q[i][1] = dstY + (u * s + v * c) * scale;
-                }
-            };
-            auto addBands = [&](const float qa[4][2], const float qb[4][2]) {
-                float ymin = 1e9f, ymax = -1e9f;
-                for (int i = 0; i < 4; i++) {
-                    ymin = min(ymin, min(qa[i][1], qb[i][1]));
-                    ymax = max(ymax, max(qa[i][1], qb[i][1]));
-                }
-                const int32_t top = max((int32_t)floorf(ymin) - 2, (int32_t)0);
-                const int32_t bottom = min((int32_t)ceilf(ymax) + 2, (int32_t)(CLOCK_HEIGHT - 1));
-                for (int32_t by = top; by <= bottom; by += 32) {
-                    const int32_t bh = min(by + 31, bottom);
-                    float xmin = 1e9f, xmax = -1e9f;
-                    for (int pass = 0; pass < 2; pass++) {
-                        const float (*q)[2] = pass ? qb : qa;
-                        for (int i = 0; i < 4; i++) {
-                            const float xa = q[i][0], ya = q[i][1], xb = q[(i + 1) % 4][0], yb = q[(i + 1) % 4][1];
-                            if (ya >= (float)by && ya <= (float)(bh + 1)) { xmin = min(xmin, xa); xmax = max(xmax, xa); }
-                            for (int k = 0; k < 2; k++) {
-                                const float yl = k ? (float)(bh + 1) : (float)by;
-                                if (ya != yb && ((ya <= yl && yl <= yb) || (yb <= yl && yl <= ya))) {
-                                    const float xi = xa + (yl - ya) * (xb - xa) / (yb - ya);
-                                    xmin = min(xmin, xi); xmax = max(xmax, xi);
-                                }
-                            }
-                        }
-                    }
-                    if (xmax >= xmin) addRect((int32_t)floorf(xmin) - 2, by, (int32_t)ceilf(xmax) + 2, bh);
-                }
-            };
-
             // Sekundenzeiger (alter und neuer Stand) und Nabe
             // Second hand (old and new position) and the hub
 
-            {
-                // Der Sekundenzeiger bewegt sich in jedem Bild: ein Rechteck (je Rechteck kostet das Zeichnen des Zeigers einmal Aufwand)
-                // The second hand moves in every frame: one rectangle (each rectangle costs the hand drawing a setup once)
+            handBands = !subdial && secondHandSS && secondParts > 0;
+            if (handBands) {
+                addHandBands(secondPart, secondParts, lastFrame.secondAngle, secAngle, addRect);
+                if (drawHub) addRect(hubX - hubSize - 2, hubY - hubSize - 2, hubX + hubSize + 2, hubY + hubSize + 2);
+            }
+            else {
+
+                // Zeiger mit eigenem Drehpunkt: ein Rechteck / hands with a pivot of their own: one rectangle
 
                 int32_t sx0 = INT32_MAX, sy0 = INT32_MAX, sx1 = INT32_MIN, sy1 = INT32_MIN;
                 addRotatedSpriteBounds(secondHandSprite, lastFrame.secondAngle, sx0, sy0, sx1, sy1, secScale);
@@ -3968,26 +4436,42 @@
 #endif
 #if BOARD_RGB_PANEL
 
-            // Haben sich Stunden-/Minutenzeiger bewegt (nur im Minutentakt), kommen ihre alten und neuen Flaechen je als
+            // Hat sich der Stunden- oder Minutenzeiger bewegt (nur im Minutentakt), kommt seine alte und neue Flaeche als
             // eigenes Rechteck dazu und das Zwischenbild wird nur dort neu aufgebaut (updateCompositeRect()).
 
-            // If the hour/minute hand moved (only once a minute), their old and new areas each join as a rectangle of
-            // their own and the composite is rebuilt only there (updateCompositeRect()).
+            // If the hour or minute hand moved (only once a minute), its old and new area joins as a rectangle of its
+            // own and the composite is rebuilt only there (updateCompositeRect()).
+
+            auto addCompRect = [&](int32_t a, int32_t b, int32_t c, int32_t d) {
+                a = max(a, (int32_t)0);
+                b = max(b, (int32_t)0);
+                c = min(c, (int32_t)(CLOCK_WIDTH - 1));
+                d = min(d, (int32_t)(CLOCK_HEIGHT - 1));
+                if (c < a || d < b || nCompRects >= COMP_RECTS_MAX) return;
+                addRect(a, b, c, d);
+                compRects[nCompRects][0] = a; compRects[nCompRects][1] = b; compRects[nCompRects][2] = c; compRects[nCompRects][3] = d;
+                nCompRects++;
+            };
 
             if (!subdial) {
                 HandComposite& comp = handComposite[(displayNum == 1) ? 0 : 1];
-                if (comp.valid && comp.sprite && comp.hands && comp.rotation == rotation &&
-                    (fabsf(shortestAngleDiff(comp.hourAngle, hourAngle)) >= 0.12f ||
-                     fabsf(shortestAngleDiff(comp.minuteAngle, minAngle)) >= 0.12f)) {
-                    int32_t hx0 = INT32_MAX, hy0 = INT32_MAX, hx1 = INT32_MIN, hy1 = INT32_MIN;
-                    addRotatedSpriteBounds(hourHandSprite, comp.hourAngle, hx0, hy0, hx1, hy1);
-                    addRotatedSpriteBounds(hourHandSprite, hourAngle, hx0, hy0, hx1, hy1);
-                    addRect(hx0, hy0, hx1, hy1);
-                    int32_t mx0 = INT32_MAX, my0 = INT32_MAX, mx1 = INT32_MIN, my1 = INT32_MIN;
-                    addRotatedSpriteBounds(minuteHandSprite, comp.minuteAngle, mx0, my0, mx1, my1);
-                    addRotatedSpriteBounds(minuteHandSprite, minAngle, mx0, my0, mx1, my1);
-                    addRect(mx0, my0, mx1, my1);
-                    handsMoved = true;
+                if (comp.valid && comp.sprite && comp.hands && comp.rotation == rotation) {
+                    for (int which = 0; which < 2; which++) {
+                        const float before = which ? comp.minuteAngle : comp.hourAngle;
+                        float& now = which ? compMinute : compHour;
+                        if (fabsf(shortestAngleDiff(before, now)) < 0.12f) {
+                            now = before; // unveraendert im Zwischenbild lassen / leave it unchanged in the composite
+                            continue;
+                        }
+                        if (handBands && !bigHandsDirty && bigHand[which].map) {
+                            addHandBands(&bigHand[which], 1, before, now, addCompRect);
+                            continue;
+                        }
+                        int32_t hx0 = INT32_MAX, hy0 = INT32_MAX, hx1 = INT32_MIN, hy1 = INT32_MIN;
+                        addBigHandBounds(which, before, hx0, hy0, hx1, hy1);
+                        addBigHandBounds(which, now, hx0, hy0, hx1, hy1);
+                        addCompRect(hx0, hy0, hx1, hy1);
+                    }
                 }
             }
             if (overlayInRect) {
@@ -4003,8 +4487,7 @@
                     case 3:  rx0 = ovR[1];        rx1 = ovR[3];        ry0 = last - ovR[2]; ry1 = last - ovR[0]; break;
                     default: break;
                 }
-                addRect(rx0, ry0, rx1, ry1);
-                handsMoved = true;
+                addCompRect(rx0, ry0, rx1, ry1);
             }
 #endif
 
@@ -4023,7 +4506,7 @@
                         const int32_t ua = (ux1 - ux0 + 1) * (uy1 - uy0 + 1);
                         const int32_t ai = (rects[ri][2] - rects[ri][0] + 1) * (rects[ri][3] - rects[ri][1] + 1);
                         const int32_t aj = (rects[rj][2] - rects[rj][0] + 1) * (rects[rj][3] - rects[rj][1] + 1);
-                        if (ua <= ai + aj + 2000) {
+                        if (ua <= ai + aj + (handBands ? 300 : 2000)) {
                             rects[ri][0] = ux0; rects[ri][1] = uy0; rects[ri][2] = ux1; rects[ri][3] = uy1;
                             for (int k = 0; k < 4; k++) rects[rj][k] = rects[nRects - 1][k];
                             nRects--;
@@ -4040,11 +4523,22 @@
         }
         uint32_t pixSum = 0;
 #if BOARD_RGB_PANEL
-        uint32_t profA = 0, profB = 0, profC = 0;
+        uint32_t profA = 0, profB = 0, profC = 0, profX = 0;
 #endif
 
-        // Je Rechteck: Zwischenbild nachfuehren, ins Bild kopieren, Zeiger und Nabe zeichnen, senden. Ohne Teilbild ein Durchlauf.
-        // Per rectangle: bring the composite up to date, copy into the frame, draw hands and hub, send. One pass without a partial frame.
+#if BOARD_RGB_PANEL
+        if (partial) {
+            for (int i = 0; i < nCompRects; i++) {
+                updateCompositeRect(handComposite[(displayNum == 1) ? 0 : 1], rotation, compHour, compMinute,
+                                    compRects[i][0], compRects[i][1], compRects[i][2], compRects[i][3]);
+            }
+        }
+#endif
+
+        // Je Rechteck das Zwischenbild ins Bild kopieren (Streifen: alle, sonst eines), dann Zeiger und Nabe einmal zeichnen.
+        // Ohne Teilbild ein Durchlauf.
+        // Copy the composite into the frame per rectangle (strips: all of them, otherwise one), then draw hands and hub once.
+        // One pass without a partial frame.
 
         for (int ri = 0; ri < (partial ? nRects : 1); ri++) {
         int32_t qx0 = 0, qy0 = 0, qx1 = 0, qy1 = 0;
@@ -4054,10 +4548,7 @@
             pixSum += (uint32_t)(qx1 - qx0 + 1) * (uint32_t)(qy1 - qy0 + 1);
         }
 #if BOARD_RGB_PANEL
-        if (partial && handsMoved) {
-            updateCompositeRect(handComposite[(displayNum == 1) ? 0 : 1], rotation, hourAngle, minAngle, qx0, qy0, qx1, qy1);
-        }
-        profA = micros();
+        if (ri == 0) profA = micros();
 #endif
 
         uint32_t buildsBefore = compositeBuildCount;
@@ -4075,6 +4566,10 @@
             if (compositeOk) compositeOk = drawCompositeInto(displayNum, rotation, hourAngle, minAngle, !subdial);
         }
 #if BOARD_RGB_PANEL
+        if (partial && handBands) {
+            if (ri + 1 < nRects) continue;
+            backgroundSprite.setClipRect(px0, py0, px1 - px0 + 1, py1 - py0 + 1);
+        }
         profB = micros();
 #endif
         if (!compositeOk) loadClockFace(rotation);
@@ -4085,8 +4580,8 @@
         }
         if (!compositeOk || subdial) {
             backgroundSprite.setPivot(hmX, hmY);
-            hourHandSprite.pushRotatedWithAA(&backgroundSprite, drawHourAngle, TRANSPARENT_COLOR);
-            minuteHandSprite.pushRotatedWithAA(&backgroundSprite, drawMinAngle, TRANSPARENT_COLOR);
+            drawBigHand(&backgroundSprite, 0, drawHourAngle);
+            drawBigHand(&backgroundSprite, 1, drawMinAngle);
             backgroundSprite.setPivot(centreX, centreY);
         }
 
@@ -4173,7 +4668,9 @@
             // Mit Schnee erst nach dem Zeichnen aller Flocken senden, sonst flackern sie
             // With snow send only after all flakes are drawn, otherwise they flicker
 
+#if !BOARD_RGB_PANEL
             if (!snow) pushBackgroundRect(qx0, qy0, qx1 - qx0 + 1, qy1 - qy0 + 1, ox, oy);
+#endif
             lastRenderRect[0] = qx0; lastRenderRect[1] = qy0;
             lastRenderRect[2] = qx1 - qx0 + 1; lastRenderRect[3] = qy1 - qy0 + 1;
         }
@@ -4190,19 +4687,37 @@
         }
         lastRenderPartial = partial;
 #if HAS_XMAS
-        if (snow && partial) {
-            xmasDraw(backgroundSprite, rotation);
+        if ((snow || BOARD_RGB_PANEL) && partial) {
+            if (snow) xmasDraw(backgroundSprite, rotation);
+            const int flakes = snow ? xmasDirtyCount() : 0;
+#if BOARD_RGB_PANEL
+            profX = micros();
+#endif
             int ox, oy;
             clockOrigin(displayNum, ox, oy);
 
             // Alles in einem Schreibblock: das Panel bekommt ein fertiges Bild, nicht eines je Rechteck
             // All in one write block: the panel gets one finished frame, not one per rectangle
 
+#if BOARD_RGB_PANEL
+
+            // Grosse Flaechen vorher ankuendigen: der erste Schreibzugriff gleicht sie dann nicht erst ab
+            // Announce large areas beforehand: the first write then does not equalise them first
+
+            for (int ri = 0; ri < nRects; ri++) {
+                tft.lcd4AnnounceRect(rects[ri][0] + ox, rects[ri][1] + oy, rects[ri][2] - rects[ri][0] + 1, rects[ri][3] - rects[ri][1] + 1);
+            }
+            for (int i = 0; i < flakes; i++) {
+                int32_t x, y, w, h;
+                xmasDirtyRect(i, x, y, w, h);
+                if (w * h > 2000) tft.lcd4AnnounceRect(x + ox, y + oy, w, h);
+            }
+#endif
             tft.startWrite();
             for (int ri = 0; ri < nRects; ri++) {
                 pushBackgroundRect(rects[ri][0], rects[ri][1], rects[ri][2] - rects[ri][0] + 1, rects[ri][3] - rects[ri][1] + 1, ox, oy);
             }
-            for (int i = 0; i < xmasDirtyCount(); i++) {
+            for (int i = 0; i < flakes; i++) {
                 int32_t x, y, w, h;
                 xmasDirtyRect(i, x, y, w, h);
                 pushBackgroundRect(x, y, w, h, ox, oy);
@@ -4215,7 +4730,7 @@
             for (int ri = 0; ri < nRects; ri++) {
                 tft.lcd4DeclareRect(rects[ri][0] + ox, rects[ri][1] + oy, rects[ri][2] - rects[ri][0] + 1, rects[ri][3] - rects[ri][1] + 1);
             }
-            for (int i = 0; i < xmasDirtyCount(); i++) {
+            for (int i = 0; i < flakes; i++) {
                 int32_t x, y, w, h;
                 xmasDirtyRect(i, x, y, w, h);
                 tft.lcd4DeclareRect(x + ox, y + oy, w, h);
@@ -4237,7 +4752,9 @@
             lcd4Prof[k][2] += profB - profA;
             lcd4Prof[k][3] += profC - profB;
             lcd4Prof[k][4] += profD - profC;
+            if (partial && profX) lcd4ProfSnow += profX - profC;
             if (partial) lcd4ProfPixels += pixSum;
+            addFrameTrace((uint32_t)currentMillis, profD - renderStartMicros, secAngle);
         }
 #endif
         recordRenderFrame(micros() - renderStartMicros, partial);
@@ -8543,6 +9060,10 @@
         hourHandSprite.deleteSprite();
         minuteHandSprite.deleteSprite();
         secondHandSprite.deleteSprite();
+#if BOARD_RGB_PANEL
+        freeSecondHandParts();
+        bigHandsDirty = true;
+#endif
 
         // Rueckgabewerte pruefen: bei fehlgeschlagener Allokation blieben Sprites
         // sonst still ungueltig (Zeiger verschwindet ohne Absturz); bei Fehlschlag

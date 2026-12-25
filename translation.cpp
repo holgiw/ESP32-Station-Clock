@@ -330,6 +330,8 @@
         { "Return to the main page in 10 seconds or refresh the website when the ESP is online again", "Kehren Sie in 10 Sekunden zur Hauptseite zur&uuml;ck oder aktualisieren Sie die Website, wenn der ESP wieder online ist" },
         { "Enable Logging", "Logging aktivieren" },
         { "Onboard LED", "Onboard-LED" },
+        { "Startup beep", "Startbeep an" },
+        { "The clock beeps briefly when it starts", "Die Uhr piept beim Start kurz" },
         { "Touch control", "Touch-Bedienung" },
 #if HAS_FLIP_CLOCK
         { "Word clock", "Wortuhr" },

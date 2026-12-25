@@ -2,6 +2,20 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-25
+
+### Hinzugefügt
+- ESP32-S3-Touch-LCD-4: Haken „Startbeep an“ (Tab „Uhr Einstellungen“, Voreinstellung: an). Ohne Haken bleibt die Uhr beim Start still.
+
+### Geändert
+- 480er-Displays: Zum Minutenwechsel läuft der Sekundenzeiger gleichmäßiger. Zifferblatt, große Zeiger und Uhrzeittext werden nur noch dort neu gezeichnet, wo sie sich ändern.
+- Startbild: Das WLAN-Symbol zeigt zuerst nur den Punkt und graue Bögen, die Animation beginnt mit dem Verbindungsversuch.
+- Gedrehtes Display (Software-Rotation): Verbindungsanzeige und andere Statusbilder erscheinen auf einmal statt von der Seite einzulaufen.
+- ESP32-S3-Touch-LCD-4: Der Startbeep blieb manchmal an. Die Zugriffe auf den Beeper-Baustein haben jetzt genug Abstand, und während des WLAN-Aufbaus sowie nach dem Verbinden wird der Beeper erneut abgeschaltet.
+- Stockt der Sekundenzeiger (z. B. bei Zugriffen auf die Weboberfläche), springt er danach nicht mehr nach, sondern läuft nur so viel schneller, dass er pünktlich an der 60 ankommt – oder, wenn die 60 schon vorbei ist, pünktlich zur nächsten vollen Sekunde.
+- ESP32-S3-Touch-LCD-4: Höhere Bildrate, mit Schnee und breitem Sekundenzeiger rund 30 bis 50 statt 9,5 Bilder/s: Die Display-Unterbrechung läuft auf dem zweiten Kern und lädt die Bilddaten in den Cache vor, der Sekundenzeiger hat eine eigene Zeichenroutine, gesendet werden nur schmale Streifen um den Zeiger.
+- Der Rentierschlitten fliegt in zufälliger, leichter Schräge (bis etwa 12 Grad, steigend oder sinkend) und ist entsprechend geneigt.
+
 ## 2026-12-24
 
 ### Hinzugefügt
