@@ -2,6 +2,11 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-27
+
+### Fixed
+- Timezone selection: USA Eastern (fixed summer and winter time), Brazil and Argentina had the wrong sign, which made the clock 6 to 10 hours fast. If you saved one of them, please select it again and save.
+
 ## 2026-12-25
 
 ### Added

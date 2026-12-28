@@ -2,6 +2,11 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-27
+
+### Behoben
+- Zeitzonen-Auswahl: USA Eastern (feste Sommer- und Winterzeit), Brasilien und Argentinien hatten ein falsches Vorzeichen, die Uhr ging damit 6 bis 10 Stunden vor. Wer eine davon gespeichert hat, wählt sie bitte neu aus und speichert.
+
 ## 2026-12-25
 
 ### Hinzugefügt
