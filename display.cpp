@@ -3121,18 +3121,16 @@
     }
 
 
-#if BOARD_RGB_PANEL
+    // Weiches Gleiten von Stunden-/Minutenzeiger zum neuen Wert, zeitgesteuert (HAND_EASE_MS, sanfter Anfang und
+    // Ende) statt in Schritten je Bild - die Dauer haengt so nicht von der Bildrate ab. slot 0 = Minutenzeiger,
+    // 1 = Stundenzeiger; idx = Display. Liefert den Winkel fuer dieses Bild.
 
-    // 480x480: weiches Gleiten von Stunden-/Minutenzeiger zum neuen Wert, zeitgesteuert (LCD4_HAND_EASE_MS, sanfter
-    // Anfang und Ende) statt in Schritten je Bild - die Dauer haengt so nicht von der Bildrate ab. slot 0 =
-    // Minutenzeiger, 1 = Stundenzeiger; idx = Display. Liefert den Winkel fuer dieses Bild.
-
-    // 480x480: smooth gliding of the hour/minute hand to the new value, time-controlled (LCD4_HAND_EASE_MS, soft
-    // start and end) instead of steps per frame - the duration thus does not depend on the frame rate. slot 0 =
-    // minute hand, 1 = hour hand; idx = display. Returns the angle for this frame.
+    // Smooth gliding of the hour/minute hand to the new value, time-controlled (HAND_EASE_MS, soft start and end)
+    // instead of steps per frame - the duration thus does not depend on the frame rate. slot 0 = minute hand,
+    // 1 = hour hand; idx = display. Returns the angle for this frame.
 
     float easeHandTimed(uint8_t idx, uint8_t slot, float current, float target) {
-        const uint32_t LCD4_HAND_EASE_MS = 300;
+        const uint32_t HAND_EASE_MS = 300;
         static float from[2][2], to[2][2];
         static uint32_t startMs[2][2];
         static bool active[2][2];
@@ -3144,7 +3142,7 @@
             startMs[idx][slot] = millis();
             active[idx][slot] = true;
         }
-        float p = (float)(millis() - startMs[idx][slot]) / (float)LCD4_HAND_EASE_MS;
+        float p = (float)(millis() - startMs[idx][slot]) / (float)HAND_EASE_MS;
         if (p >= 1.0f) {
             active[idx][slot] = false;
             return target;
@@ -3182,6 +3180,8 @@
         return true;
     }
 
+#if BOARD_RGB_PANEL
+
     // Bildfolge fuer /api/lcdstats?trace=1: Beginn, Dauer und Winkel des Sekundenzeigers der letzten Bilder
     // Frame sequence for /api/lcdstats?trace=1: start, duration and angle of the second hand of the last frames
 
@@ -3210,13 +3210,15 @@
         return r + "]}";
     }
 
-    // 480x480: bewegen sich nur Stunden- und Minutenzeiger, baut diese Funktion das Zwischenbild nur im Rechteck
-    // x0..x1 / y0..y1 neu auf (Zifferblatt dort kopieren, beide Zeiger neu setzen) statt komplett - ein volles Bild
-    // kostet hier ca. 240 ms. false = nicht moeglich, dann baut drawCompositeInto() es voll auf.
+#endif
 
-    // 480x480: if only the hour and minute hand move, this function rebuilds the composite only in the rectangle
-    // x0..x1 / y0..y1 (copy the clock face there, set both hands anew) instead of completely - a full frame costs
-    // about 240 ms here. false = not possible, drawCompositeInto() then rebuilds it completely.
+    // Bewegen sich nur Stunden- und Minutenzeiger, baut diese Funktion das Zwischenbild nur im Rechteck x0..x1 /
+    // y0..y1 neu auf (Zifferblatt dort kopieren, beide Zeiger neu setzen) statt komplett - das haelt die Bildrate beim
+    // Gleiten hoch. false = nicht moeglich, dann baut drawCompositeInto() es voll auf.
+
+    // If only the hour and minute hand move, this function rebuilds the composite only in the rectangle x0..x1 /
+    // y0..y1 (copy the clock face there, set both hands anew) instead of completely - this keeps the frame rate high
+    // while gliding. false = not possible, drawCompositeInto() then rebuilds it completely.
 
     bool updateCompositeRect(HandComposite& comp, uint8_t rotation, float hourAngle, float minuteAngle,
                              int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
@@ -3234,8 +3236,6 @@
         comp.sprite->clearClipRect();
         return ok;
     }
-
-#endif
 
 
     // Haelt das Zwischenbild aktuell und kopiert es ins backgroundSprite. Neu
@@ -3324,12 +3324,11 @@
     }
 
 
-#if BOARD_RGB_PANEL
-
-    // Ebenso fuer Stunden- (0) oder Minutenzeiger (1), knapp um den sichtbaren Teil
-    // The same for the hour (0) or minute hand (1), close around the visible part
+    // Ebenso fuer Stunden- (0) oder Minutenzeiger (1), beim 480x480 knapp um den sichtbaren Teil
+    // The same for the hour (0) or minute hand (1), on the 480x480 close around the visible part
 
     void addBigHandBounds(int which, float angleDeg, int32_t& x0, int32_t& y0, int32_t& x1, int32_t& y1) {
+#if BOARD_RGB_PANEL
         const HandPiece& p = bigHand[which];
         if (bigHandsDirty || !p.map) {
             addRotatedSpriteBounds(which ? minuteHandSprite : hourHandSprite, angleDeg, x0, y0, x1, y1);
@@ -3344,8 +3343,10 @@
             x1 = max(x1, (int32_t)ceilf(x) + 2);
             y1 = max(y1, (int32_t)ceilf(y) + 2);
         }
-    }
+#else
+        addRotatedSpriteBounds(which ? minuteHandSprite : hourHandSprite, angleDeg, x0, y0, x1, y1);
 #endif
+    }
 
 
 #if BOARD_RGB_PANEL
@@ -3853,6 +3854,19 @@
         // ticking), reaches the top after ~58.5 s (Rocrail: /divider) and waits there until the (model)
         // minute changes.
 
+        // Minutenzeiger auf die ganze Minute, im Bahnhofsmodus wie im Normalmodus: zeitgesteuert gleiten
+        // (easeHandTimed()) - nur die Zeigerrechtecke werden neu gezeichnet. Grosse Spruenge uebernimmt animateHand().
+
+        // Minute hand to the whole minute, in station mode as in normal mode: glide time-controlled
+        // (easeHandTimed()) - only the hand rectangles are redrawn. Large jumps are handled by animateHand().
+
+        auto glideMinuteHand = [&]() {
+            const float target = rotatedAngle(t.tm_min * 6.0f, orientation);
+            if (fabsf(shortestAngleDiff(lastMinuteAngleRef, target)) > HAND_MOVE_THRESHOLD_DEG) lastMinuteAngleRef = target;
+            else lastMinuteAngleRef = easeHandTimed(displayNum - 1, 0, lastMinuteAngleRef, target);
+            return lastMinuteAngleRef;
+        };
+
         if (waitAtTwelve) {
 
             // Bei Divider 1 gilt die normale schrittweise Bahnhofsuhr-Logik unten (Modellzeit laeuft 1:1).
@@ -3885,7 +3899,7 @@
                 if (!smoothSecond) smoothPos = floorf(smoothPos);
 
                 secAngle = rotatedAngle(smoothPos * 6.0f, orientation);
-                minAngle = rotatedAngle(t.tm_min * 6.0f, orientation);
+                minAngle = glideMinuteHand();
             }
             else {
 
@@ -4003,7 +4017,7 @@
             }
             secAngle = rotatedAngle(smoothSec * 6.0f, orientation);
 
-            minAngle = rotatedAngle(t.tm_min * 6.0f, orientation);
+            minAngle = glideMinuteHand();
             } // Ende "else" (nicht Rocrail ODER Rocrail mit divider 1) - siehe Bedingung oben
               // end "else" (not Rocrail OR Rocrail with divider 1) - see condition above
         }
@@ -4087,37 +4101,7 @@
                                                // set directly since we compute the exact angle
 
             }
-            else {
-
-                // Normale Minutenanzeige mit sanfter Korrektur bei Wechsel
-                // Normal minute display with smooth correction on change
-
-                float rawMinAngle = t.tm_min * 6.0f;
-                float targetMinAngle = rotatedAngle(rawMinAngle, orientation);
-                float angleDiff = shortestAngleDiff(lastMinuteAngleRef, targetMinAngle);
-
-                if (fabs(angleDiff) > HAND_MOVE_THRESHOLD_DEG) {
-                    lastMinuteAngleRef = targetMinAngle; // grosser Sprung: animateHand() / large jump: animateHand()
-                }
-#if BOARD_RGB_PANEL
-
-                // 480x480: zeitgesteuert gleiten (easeHandTimed()) - nur die Zeigerrechtecke werden neu gezeichnet
-                // 480x480: glide time-controlled (easeHandTimed()) - only the hand rectangles are redrawn
-
-                else {
-                    lastMinuteAngleRef = easeHandTimed(displayNum - 1, 0, lastMinuteAngleRef, targetMinAngle);
-                }
-#else
-                else if (fabs(angleDiff) > 0.1f) {
-                    lastMinuteAngleRef += angleDiff * 0.1f;
-                    if (lastMinuteAngleRef < 0.0f) lastMinuteAngleRef += 360.0f;
-                    if (lastMinuteAngleRef >= 360.0f) lastMinuteAngleRef -= 360.0f;
-                }
-                else {
-                    lastMinuteAngleRef = targetMinAngle;
-                }
-#endif
-            }
+            else glideMinuteHand();
 
             minAngle = lastMinuteAngleRef;
         }
@@ -4129,28 +4113,9 @@
         if (fabs(hourAngleDiff) > HAND_MOVE_THRESHOLD_DEG) {
             lastHourAngleRef = targetHourAngle; // grosser Sprung: animateHand() / large jump: animateHand()
         }
-#if BOARD_RGB_PANEL
         else {
-            lastHourAngleRef = easeHandTimed(displayNum - 1, 1, lastHourAngleRef, targetHourAngle); // 480x480: zeitgesteuert / time-controlled
+            lastHourAngleRef = easeHandTimed(displayNum - 1, 1, lastHourAngleRef, targetHourAngle);
         }
-#else
-        else if (fabs(hourAngleDiff) > 0.05f) {
-            lastHourAngleRef += hourAngleDiff * 0.1f;  // Glättungsfaktor
-                                                       // smoothing factor
-
-            // In [0,360) zurueckholen wie bei lastMinuteAngleRef - sonst waechst
-            // der Wert bei sehr langer Laufzeit unbegrenzt und kostet Float-Praezision.
-
-            // Fold back into [0,360) like lastMinuteAngleRef - otherwise the
-            // value grows unbounded over very long runtime, costing float precision.
-
-            if (lastHourAngleRef < 0.0f) lastHourAngleRef += 360.0f;
-            if (lastHourAngleRef >= 360.0f) lastHourAngleRef -= 360.0f;
-        }
-        else {
-            lastHourAngleRef = targetHourAngle;
-        }
-#endif
         hourAngle = lastHourAngleRef;
 
         if (noTimeYet) {
@@ -4367,15 +4332,13 @@
 #if BOARD_RGB_PANEL
         constexpr int RECTS_MAX = 112, COMP_RECTS_MAX = 68;
 #else
-        constexpr int RECTS_MAX = 8;
+        constexpr int RECTS_MAX = 8, COMP_RECTS_MAX = 4;
 #endif
         static int32_t rects[RECTS_MAX][4];  // Teilrechtecke (x0, y0, x1, y1), einzeln statt als ein grosses / partial rectangles (x0, y0, x1, y1), one by one instead of one big one
         int nRects = 0;
-#if BOARD_RGB_PANEL
         static int32_t compRects[COMP_RECTS_MAX][4]; // hier aendert sich das Zwischenbild (Zeiger, Text) / the composite changes here (hands, text)
         int nCompRects = 0;
         float compHour = hourAngle, compMinute = minAngle;
-#endif
         bool handBands = false; // Rechtecke als Streifen um den Zeiger / rectangles as strips around the hand
         if (partial) {
             if (subdial) backgroundSprite.setPivot(subX, subY);
@@ -4434,7 +4397,6 @@
                 addRect(sx0, sy0, sx1, sy1);
             }
 #endif
-#if BOARD_RGB_PANEL
 
             // Hat sich der Stunden- oder Minutenzeiger bewegt (nur im Minutentakt), kommt seine alte und neue Flaeche als
             // eigenes Rechteck dazu und das Zwischenbild wird nur dort neu aufgebaut (updateCompositeRect()).
@@ -4463,10 +4425,12 @@
                             now = before; // unveraendert im Zwischenbild lassen / leave it unchanged in the composite
                             continue;
                         }
+#if BOARD_RGB_PANEL
                         if (handBands && !bigHandsDirty && bigHand[which].map) {
                             addHandBands(&bigHand[which], 1, before, now, addCompRect);
                             continue;
                         }
+#endif
                         int32_t hx0 = INT32_MAX, hy0 = INT32_MAX, hx1 = INT32_MIN, hy1 = INT32_MIN;
                         addBigHandBounds(which, before, hx0, hy0, hx1, hy1);
                         addBigHandBounds(which, now, hx0, hy0, hx1, hy1);
@@ -4474,6 +4438,7 @@
                     }
                 }
             }
+#if BOARD_RGB_PANEL
             if (overlayInRect) {
 
                 // Rechteck vom Zifferblatt-Bild auf das (gedrehte) Display umrechnen - gleiche Abbildung wie blitFaceIntoSprite()
@@ -4526,14 +4491,12 @@
         uint32_t profA = 0, profB = 0, profC = 0, profX = 0;
 #endif
 
-#if BOARD_RGB_PANEL
         if (partial) {
             for (int i = 0; i < nCompRects; i++) {
                 updateCompositeRect(handComposite[(displayNum == 1) ? 0 : 1], rotation, compHour, compMinute,
                                     compRects[i][0], compRects[i][1], compRects[i][2], compRects[i][3]);
             }
         }
-#endif
 
         // Je Rechteck das Zwischenbild ins Bild kopieren (Streifen: alle, sonst eines), dann Zeiger und Nabe einmal zeichnen.
         // Ohne Teilbild ein Durchlauf.

@@ -2,6 +2,12 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-28
+
+### Geändert
+- Runde und andere kleine Displays: Stunden- und Minutenzeiger gleiten zum Minutenwechsel jetzt wie auf dem ESP32-S3-Touch-LCD-4 in 0,3 Sekunden mit sanftem Anfang und Ende (vorher rund 1 Sekunde, langsam auslaufend). Dabei wird nur noch der Bereich der Zeiger neu gezeichnet.
+- Bahnhofsmodus (Sekundenzeiger wartet auf der 12): Der Minutenzeiger gleitet zur neuen Minute, statt zu springen.
+
 ## 2026-12-27
 
 ### Behoben

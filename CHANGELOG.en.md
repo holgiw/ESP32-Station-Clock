@@ -2,6 +2,12 @@
 
 *[Deutsche Fassung](CHANGELOG.md).*
 
+## 2026-12-28
+
+### Changed
+- Round and other small displays: at the minute change the hour and minute hands now glide as on the ESP32-S3-Touch-LCD-4, in 0.3 seconds with a soft start and end (previously about 1 second, slowly fading out). Only the area of the hands is redrawn.
+- Station mode (second hand waits at 12): the minute hand glides to the new minute instead of jumping.
+
 ## 2026-12-27
 
 ### Fixed
