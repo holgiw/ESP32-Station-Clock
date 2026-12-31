@@ -2,6 +2,11 @@
 
 *[English version](CHANGELOG.en.md).*
 
+## 2026-12-31
+
+### Geändert
+- LovyanGFX 1.3.3 (vorher 1.3.2); alle Ziele wurden damit neu gebaut.
+
 ## 2026-12-28
 
 ### Geändert
