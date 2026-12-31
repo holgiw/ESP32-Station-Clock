@@ -1717,10 +1717,31 @@
         }
         if (bufferedBytes == 0) return;
 
-        if (bufferedBytes >= LOG_FLUSH_MAX_BUFFER_BYTES ||
-            millis() - lastLogFlushMillis >= LOG_FLUSH_INTERVAL_MS) {
+        size_t maxBytes = LOG_FLUSH_MAX_BUFFER_BYTES;
+        unsigned long interval = LOG_FLUSH_INTERVAL_MS;
+#if BOARD_WAVESHARE_S3_LCD4
+        if (millis() < LOG_BOOT_PHASE_MS) {
+            maxBytes = 1024;
+            interval = 3000;
+        }
+#endif
+
+        if (bufferedBytes >= maxBytes || millis() - lastLogFlushMillis >= interval) {
             flushLogBuffer();
         }
+    }
+
+
+    // Die noch nicht in den Flash geschriebenen Zeilen (fuer den Log-Tab)
+    // The lines not yet written to flash (for the Log tab)
+
+    String bufferedLogText() {
+        String text;
+        if (logBufferMutex != nullptr && xSemaphoreTake(logBufferMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            text = logLineBuffer;
+            xSemaphoreGive(logBufferMutex);
+        }
+        return text;
     }
 
 

@@ -7,6 +7,9 @@
 ### Geändert
 - LovyanGFX 1.3.3 (vorher 1.3.2); alle Ziele wurden damit neu gebaut.
 
+### Behoben
+- ESP32-S3-Touch-LCD-4: Mit eingeschalteter Protokollierung flimmerte das Display alle paar Sekunden, weil jedes Schreiben in den Flash den Anzeigetreiber neu starten lässt. Die Meldungen werden jetzt im Arbeitsspeicher gesammelt und nur alle 5 Minuten oder ab 8 KB geschrieben (in der ersten Minute nach dem Start wie bisher). Der Tab „Log“ zeigt die noch nicht geschriebenen Zeilen mit, beim Download werden sie zuvor geschrieben. Bei einem Absturz oder Stromausfall fehlen bis zu 5 Minuten im Protokoll.
+
 ## 2026-12-28
 
 ### Geändert

@@ -31,6 +31,7 @@
     String logFileHeader() ;
     void flushLogBuffer() ;
     void checkLogFlush() ;
+    String bufferedLogText() ; // noch nicht geschriebene Logzeilen / log lines not yet written
     void checkLoggingExpiry() ;
     String trim(const String& str) ;
     bool getSmoothSecondPref(bool stationModeFallback) ; // liest PK_SMOOTH_SECOND mit Migrations-Fallback auf stationMode (siehe system_utils.cpp)

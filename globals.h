@@ -153,10 +153,23 @@
     extern SemaphoreHandle_t logBufferMutex; // erzeugt in setup() via xSemaphoreCreateMutex()
                                                 // created in setup() via xSemaphoreCreateMutex()
     extern unsigned long lastLogFlushMillis;
+
+    // 4-Zoll-Board: Jedes Schreiben in den Flash laesst das Display zucken, deshalb selten und in groesseren
+    // Bloecken. In der ersten Minute gelten die kurzen Werte, damit Startprobleme in der Datei stehen.
+
+    // 4-inch board: every flash write makes the display twitch, so write rarely and in larger blocks.
+    // During the first minute the short values apply, so that start-up problems are in the file.
+
+#if BOARD_WAVESHARE_S3_LCD4
+#define LOG_FLUSH_INTERVAL_MS 300000
+#define LOG_FLUSH_MAX_BUFFER_BYTES 8192
+#define LOG_BOOT_PHASE_MS 60000
+#else
 #define LOG_FLUSH_INTERVAL_MS 3000 // spaetestens nach dieser Zeit leeren, auch bei nur einer Zeile
                                   // flush at the latest after this long, even for just one line
 #define LOG_FLUSH_MAX_BUFFER_BYTES 1024 // frueher leeren, wenn der Puffer waechst, statt RAM zu verschwenden
                                         // flush earlier if the buffer grows, instead of wasting RAM
+#endif
 
     extern bool initial;
 

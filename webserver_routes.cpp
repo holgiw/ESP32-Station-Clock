@@ -4463,6 +4463,10 @@
                     return;
                 }
 
+#if BOARD_WAVESHARE_S3_LCD4
+                if (path.endsWith(".log")) flushLogBuffer(); // Download mit den neuesten Zeilen / download including the latest lines
+#endif
+
                 if (LittleFS.exists(path)) {
 
                     // RLE-komprimierte face_*.bmp vor dem Download zu Standard-BMP dekodieren.
@@ -4917,6 +4921,29 @@
             // if the file changed due to rotation.
 
             webserver.sendHeader("X-Log-File", logFileName);
+
+#if BOARD_WAVESHARE_S3_LCD4
+
+            // Zeilen aus dem Arbeitsspeicher an die aktive Datei anhaengen, statt sie erst zu schreiben
+            // Append the lines still in RAM to the active file instead of writing them first
+
+            String pending = (logFileName == getCurrentLogFileName()) ? bufferedLogText() : String();
+            if (pending.length()) {
+                File stored;
+                if (LittleFS.exists(logFileName)) stored = LittleFS.open(logFileName, "r");
+                webserver.setContentLength((stored ? stored.size() : 0) + pending.length());
+                webserver.send(200, "text/plain; charset=utf-8", "");
+                if (stored) {
+                    char buf[512];
+                    size_t n;
+                    while ((n = stored.read((uint8_t*)buf, sizeof(buf))) > 0) webserver.sendContent(buf, n);
+                    stored.close();
+                }
+                webserver.sendContent(pending);
+                return;
+            }
+#endif
+
             if (!LittleFS.exists(logFileName)) {
                 webserver.send(200, "text/plain; charset=utf-8", translate("No log entries yet."));
                 return;
@@ -7980,6 +8007,10 @@
                 }
 
                 setLedOn();
+
+#if BOARD_WAVESHARE_S3_LCD4
+                if (path.endsWith(".log")) flushLogBuffer(); // Anzeige mit den neuesten Zeilen / view including the latest lines
+#endif
 
                 if (LittleFS.exists(path)) {
 

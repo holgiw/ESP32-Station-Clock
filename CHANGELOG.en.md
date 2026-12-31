@@ -7,6 +7,9 @@
 ### Changed
 - LovyanGFX 1.3.3 (before: 1.3.2); all targets were rebuilt with it.
 
+### Fixed
+- ESP32-S3-Touch-LCD-4: with logging switched on the display flickered every few seconds, because every write to flash restarts the display driver. The messages are now collected in RAM and written only every 5 minutes or from 8 KB on (during the first minute after a start as before). The "Log" tab shows the lines not yet written, a download writes them first. After a crash or power cut up to 5 minutes are missing from the log.
+
 ## 2026-12-28
 
 ### Changed
